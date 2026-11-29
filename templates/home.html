@@ -87,8 +87,8 @@
   {% endif %}
   <p class="avviso-testo">{{ _('SALDA IL DEBITO, COMPRA IL CREDITO DI UN ALTRO UTENTE O COMPRA UNO DEI BENI') }}</p>
   <div class="avviso-azioni">
-    {% if avviso.cassa %}<a class="btn" href="{{ url_for('paga', verso='dato', importo=avviso.importo, a=avviso.cassa) }}">💶 {{ _('Salda il debito') }}</a>{% endif %}
-    <a class="btn" href="{{ url_for('paga', verso='dato', importo=avviso.importo) }}">🤝 {{ _('Compra il credito di un altro') }}</a>
+    {# issue #17-#18: si salda pagando chi è in credito (elenco dal credito più alto), non la Cassa #}
+    <a class="btn" href="{{ url_for('paga', verso='dato', importo=avviso.importo) }}#creditori">💶 {{ _('Salda il debito') }}</a>
     <a class="btn" href="{{ url_for('spesa') }}">🛒 {{ _('Compra uno dei beni') }}</a>
   </div>
   {% if avviso.creditori %}<p class="piccolo">{{ _('In credito ora:') }} {% for c in avviso.creditori %}<a href="{{ url_for('scheda_persona', pid=c.id) }}">{{ c|nome }}</a> ({{ c.saldo|euro }}){% if not loop.last %}, {% endif %}{% endfor %}</p>{% endif %}

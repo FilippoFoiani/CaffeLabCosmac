@@ -91,7 +91,6 @@ EN = {
     "SALDA IL DEBITO, COMPRA IL CREDITO DI UN ALTRO UTENTE O COMPRA UNO DEI BENI":
         "SETTLE YOUR DEBT, BUY ANOTHER USER'S CREDIT OR BUY ONE OF THE GOODS",
     "Salda il debito": "Settle your debt",
-    "Compra il credito di un altro": "Buy someone else's credit",
     "Compra uno dei beni": "Buy one of the goods",
     "In credito ora:": "In credit now:",
     "Ho capito, nascondi fino a lunedì prossimo": "Got it, hide until next Monday",
@@ -569,12 +568,8 @@ EN = {
     "{app}: il tuo saldo è {saldo}": "{app}: your balance is {saldo}",
     "Ciao {nome},": "Hi {nome},",
     "il tuo saldo su {app} è {saldo}.": "your balance on {app} is {saldo}.",
-    "- Salda il debito: versa i soldi nella cassa e registralo nell'app":
-        "- Settle your debt: put the money in the cash box and record it in the app",
-    "  (Pagamenti tra persone → «Ho dato dei soldi a qualcuno» → Cassa).":
-        "  (Payments between people → “I gave money to someone” → Cash box).",
-    "- Compra il credito di un altro utente: dai i soldi a chi è in credito e registralo":
-        "- Buy another user's credit: give the money to someone in credit and record it",
+    "- Salda il debito o compra il credito di un altro utente: dai i soldi a chi è in credito e registralo":
+        "- Settle your debt or buy another user's credit: give the money to someone in credit and record it",
     "  in «Pagamenti tra persone». In credito ora: {elenco}.":
         "  in “Payments between people”. In credit now: {elenco}.",
     "  in «Pagamenti tra persone». Chi è in credito ora (dal link vedi come vuole essere pagato):":
@@ -643,10 +638,9 @@ EN = {
         "Balances and transactions are visible to everyone, just like on the sheet on the wall.",
     "Come rientrare dal debito":
         "How to get out of debt",
-    "metti i soldi nella cassa e registralo in «Pagamenti tra persone» → «Ho dato dei soldi a qualcuno» → Cassa. Conta quando un amministratore conferma.":
-        "put the money in the cash box and record it in “Payments between people” → “I gave money to someone” → Cash box. It counts once an administrator confirms.",
-    "dai i soldi a chi è in credito (lo vedi in «Saldi di tutti»: tocca il suo nome per vedere il suo PayPal o IBAN) e registralo allo stesso modo, scegliendo quella persona. Conta quando lei conferma di averli ricevuti.":
-        "give the money to someone in credit (see “Everyone's balances”: tap their name to see their PayPal or IBAN) and record it the same way, choosing that person. It counts once they confirm they received it.",
+    "compra il credito di un altro": "buy someone else's credit",
+    "in «Pagamenti tra persone» trovi chi è in credito, dal credito più alto: dai i soldi a una di queste persone (tocca il suo nome per vedere il suo PayPal o IBAN) e registralo con «Ho dato dei soldi a qualcuno». Conta quando lei conferma di averli ricevuti. La cassa non si usa per saldare.":
+        "in “Payments between people” you find who is in credit, highest first: give the money to one of them (tap their name to see their PayPal or IBAN) and record it with “I gave money to someone”. It counts once they confirm they received it. The cash box is not used to settle debts.",
     "compra caffè, cialde, bottiglie, bicchierini o altro per il gruppo e registralo in «Ho comprato per il gruppo». Per cialde, bottiglie e bicchierini scrivi quanti pezzi e quanto li hai pagati. Il credito arriva quando un amministratore approva.":
         "buy coffee, pods, bottles, cups or anything else for the group and record it in “I bought for the group”. For pods, bottles and cups enter how many pieces and how much you paid. The credit arrives once an administrator approves.",
     # --- come funziona: il profilo ---
@@ -935,7 +929,27 @@ EN = {
         "It contains the group's data and the encrypted PINs: don't forward it.",
     "Arriva ogni lunedì agli amministratori che hanno l'email nel Profilo.":
         "It arrives every Monday for admins who have an email in their Profile.",
+    # --- issue #16: Amministrazione a tendine ---
+    "Tocca una voce per aprirla.": "Tap a section to open it.",
+    "Apri tutte": "Open all",
+    "Chiudi tutte": "Close all",
+    # --- issue #17: la Cassa non va in positivo ---
+    "La Cassa non può andare in positivo: tiene i soldi veri, quindi il suo saldo resta a zero o sotto.":
+        "The cash box cannot go positive: it holds the actual money, so its balance stays at zero or below.",
+    "La Cassa tiene i soldi veri: il suo saldo resta a zero o sotto, quindi non accetta rettifiche che la porterebbero in positivo.":
+        "The cash box holds the actual money: its balance stays at zero or below, so it does not accept adjustments that would make it positive.",
+    "La Cassa è in positivo ({saldo}): non dovrebbe succedere. Controlla i suoi movimenti e riportala a zero con una rettifica negativa.":
+        "The cash box is positive ({saldo}): this should not happen. Check its transactions and bring it back to zero with a negative adjustment.",
+    # --- issue #18: saldare pagando chi è in credito ---
+    "Salda il debito: paga chi è in credito": "Settle your debt: pay someone in credit",
+    "Il tuo saldo è {saldo}. Dai i soldi a una di queste persone (dal credito più alto) e registralo qui sotto: conta quando lei conferma di averli ricevuti.":
+        "Your balance is {saldo}. Give the money to one of these people (highest credit first) and record it below: it counts once they confirm they received it.",
+    "Paga {importo} €": "Pay €{importo}",
+    "Il tuo saldo è {saldo}, ma adesso nessuno è in credito.": "Your balance is {saldo}, but nobody is in credit right now.",
+    "In credito (dal più alto)": "In credit (highest first)",
+    "Altri": "Others",
 }
+
 
 
 def traduci(chiave, lingua, /, **valori):

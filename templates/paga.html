@@ -4,6 +4,26 @@
 {% block titolo %}{{ _('Pagamenti') }} – {{ nome_app }}{% endblock %}
 {% block contenuto %}
 <h1>{{ _('Pagamenti tra persone') }}</h1>
+{% if mio_saldo < 0 %}
+<section class="scheda" id="creditori">
+  <h2>💶 {{ _('Salda il debito: paga chi è in credito') }}</h2>
+  {% if in_credito %}
+  <p class="aiuto">{{ _('Il tuo saldo è {saldo}. Dai i soldi a una di queste persone (dal credito più alto) e registralo qui sotto: conta quando lei conferma di averli ricevuti.', saldo=mio_saldo|euro) }}</p>
+  <ul class="lista">
+    {% for p in in_credito %}
+    <li>
+      <div><a href="{{ url_for('scheda_persona', pid=p.id) }}">{{ p|nome }}</a>
+        <span class="importo pos">{{ p.saldo|euro }}</span></div>
+      <a class="btn secondario piccolo-btn" href="{{ url_for('paga', verso='dato', a=p.id, importo=da_pagare[p.id]) }}#modulo-paga">{{ _('Paga {importo} €', importo=da_pagare[p.id]) }}</a>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="aiuto">{{ _('Il tuo saldo è {saldo}, ma adesso nessuno è in credito.', saldo=mio_saldo|euro) }}
+    <a href="{{ url_for('spesa') }}">🛒 {{ _('Compra uno dei beni') }}</a></p>
+  {% endif %}
+</section>
+{% endif %}
 <form method="post" action="{{ url_for('paga') }}" class="modulo" id="modulo-paga"
       data-t-dopo="{{ _("Dopo l'operazione: tu {mio}, {nome} passa da {da} a {a}.") }}">
   <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
@@ -25,15 +45,25 @@
   <label for="controparte">{{ _('Persona') }}</label>
   <select id="controparte" name="controparte" required>
     <option value="">{{ _('— scegli —') }}</option>
-    {% for p in altri %}
+    {% macro opzione(p) %}
       <option value="{{ p.id }}" data-saldo="{{ p.saldo }}" data-nome="{{ p|nome }}"
         {% if form.get('controparte')|string == p.id|string %}selected{% endif %}>
         {{ p|nome }} ({{ p.saldo|euro }})
       </option>
-    {% endfor %}
+    {% endmacro %}
+    {% if in_credito %}
+    <optgroup label="{{ _('In credito (dal più alto)') }}">
+      {% for p in in_credito %}{{ opzione(p) }}{% endfor %}
+    </optgroup>
+    <optgroup label="{{ _('Altri') }}">
+      {% for p in resto %}{{ opzione(p) }}{% endfor %}
+    </optgroup>
+    {% else %}
+      {% for p in resto %}{{ opzione(p) }}{% endfor %}
+    {% endif %}
   </select>
   {# La scheda della persona scelta compare qui sotto (le altre restano nascoste) #}
-  {% for p in altri %}
+  {% for p in in_credito + resto %}
   <div class="scheda-scelta" data-persona="{{ p.id }}" {% if form.get('controparte')|string != p.id|string %}hidden{% endif %}>
     {{ scheda_persona(p) }}
     <a class="piccolo" href="{{ url_for('scheda_persona', pid=p.id) }}">{{ _('Apri la scheda') }} →</a>
