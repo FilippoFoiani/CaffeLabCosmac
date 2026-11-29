@@ -1462,3 +1462,105 @@ def test_spesa_di_un_admin_la_approva_un_altro_admin():
             modulo.db().execute("UPDATE persone SET admin=0 WHERE id=?", (id_di("Massi"),))
             modulo.db().execute("UPDATE persone SET admin=1 WHERE nome='root'")
             modulo.db().commit()
+
+
+def test_admin_sezioni_a_tendina():
+    """Issue #16: ogni sezione di Amministrazione è una tendina, e dopo un salvataggio si torna alla sua."""
+    admin = entra_come_admin()
+    html = admin.get("/admin").get_data(as_text=True)
+    sezioni = re.findall(r'<details class="scheda sezione-admin" id="([\w-]+)"', html)
+    assert {"comunicazioni", "limite", "manutenzione", "avvisi", "backup", "prodotti",
+            "acquisto-per", "rettifica", "persone"} <= set(sezioni)
+    assert "<section" not in html.split("<h1>")[1]
+    assert 'id="apri-tutte"' in html
+    tok = re.search(r'name="_csrf" value="([^"]+)"', html).group(1)
+    r = admin.post("/admin/limite", data={"_csrf": tok, "limite": "0", "modo": "avvisa"})
+    assert r.headers["Location"].endswith("#limite")
+    r = admin.post("/admin/rettifica", data={"_csrf": tok})
+    assert r.headers["Location"].endswith("#rettifica")
+
+
+def test_cassa_mai_in_positivo():
+    """Issue #17: la Cassa tiene i soldi veri, quindi il suo saldo resta a zero o sotto."""
+    admin = entra_come_admin()
+    tok, _html = csrf(admin, "/admin")
+    cassa = id_di("Cassa")
+
+    def rettifica(importo):
+        return admin.post("/admin/rettifica", data={"_csrf": tok, "persona_id": cassa,
+                                                    "importo": importo, "nota": "prova cassa"},
+                          follow_redirects=True).get_data(as_text=True)
+
+    s = saldo_di("Cassa")
+    if s:                                  # la porta a zero (scendere va sempre bene; da sotto a zero anche)
+        rettifica(f"{-s / 100:.2f}".replace(".", ","))
+    assert saldo_di("Cassa") == 0
+    assert "non può andare in positivo" in rettifica("0,01")
+    assert saldo_di("Cassa") == 0
+    rettifica("-5")
+    assert saldo_di("Cassa") == -500
+    assert "non può andare in positivo" in rettifica("6")
+    assert saldo_di("Cassa") == -500
+
+    # «Mi prendo il debito della Cassa» = prendo soldi dalla cassa: va bene solo finché ce ne sono
+    c = app.test_client()
+    entra(c, "Agnese")
+    prima = saldo_di("Agnese")
+    tok_c, html = csrf(c, "/paga")
+    r = c.post("/paga", data={"_csrf": tok_c, "nonce": nonce(html), "verso": "accollo",
+                              "controparte": cassa, "importo": "6"}, follow_redirects=True)
+    assert "non può andare in positivo" in r.get_data(as_text=True)
+    assert saldo_di("Cassa") == -500 and saldo_di("Agnese") == prima
+    tok_c, html = csrf(c, "/paga")
+    c.post("/paga", data={"_csrf": tok_c, "nonce": nonce(html), "verso": "accollo",
+                          "controparte": cassa, "importo": "2"})
+    assert saldo_di("Cassa") == -300 and saldo_di("Agnese") == prima - 200
+
+    # annullare la rettifica da -5 la porterebbe a +2: non si può
+    with app.app_context():
+        mid = modulo.db().execute("SELECT id FROM movimenti WHERE persona_id=? AND importo_cent=-500 "
+                                  "AND annullato=0 ORDER BY id DESC", (cassa,)).fetchone()["id"]
+    r = admin.post(f"/annulla/{mid}", data={"_csrf": tok}, follow_redirects=True)
+    assert "non può andare in positivo" in r.get_data(as_text=True)
+    assert saldo_di("Cassa") == -300
+
+
+def test_salda_debito_elenco_creditori():
+    """Issue #18: chi deve saldare vede chi è in credito, dal credito più alto; il pulsante non porta alla Cassa."""
+    c = app.test_client()
+    entra(c, "Lupi")
+    if saldo_di("Lupi") >= 0:
+        admin = entra_come_admin()
+        tok, _html = csrf(admin, "/admin")
+        admin.post("/admin/rettifica", data={"_csrf": tok, "persona_id": id_di("Lupi"),
+                                             "importo": f"{-(saldo_di('Lupi') + 500) / 100:.2f}".replace(".", ","),
+                                             "nota": "prova debito"})
+    debito = -saldo_di("Lupi")
+    home = c.get("/").get_data(as_text=True)
+    if modulo.TESTO_AVVISO in home:
+        bottone = re.search(r'<a class="btn" href="([^"]+)">💶', home).group(1)
+        assert bottone.endswith("#creditori") and "a=" not in bottone
+
+    html = c.get("/paga").get_data(as_text=True)
+    riquadro = html.split('id="creditori"')[1].split("</section>")[0]
+    with app.app_context():
+        attesi = [p for p in modulo.creditori(modulo.db()) if p["id"] != id_di("Lupi")]
+    assert attesi
+    trovati = [int(x) for x in re.findall(r'href="/persona/(\d+)"', riquadro)]
+    assert trovati == [p["id"] for p in attesi]
+    assert id_di("Cassa") not in trovati
+    # l'importo proposto è il debito, ma non più del credito di chi riceve
+    primo = attesi[0]
+    proposto = f"{min(debito, primo['saldo']) / 100:.2f}".replace(".", ",")
+    assert f"Paga {proposto} €" in riquadro
+    # nel menu chi è in credito viene prima, nello stesso ordine
+    menu = html.split('id="controparte"')[1].split("</select>")[0]
+    assert "<optgroup" in menu
+    nel_credito = menu.split("<optgroup")[1]
+    assert [int(x) for x in re.findall(r'<option value="(\d+)"', nel_credito)] == [p["id"] for p in attesi]
+
+    # chi non è in debito non vede il riquadro
+    creditore = next(p for p in attesi if id_di(p["nome"]) == p["id"])   # un nome che non ha omonimi
+    c2 = app.test_client()
+    entra(c2, creditore["nome"])
+    assert 'id="creditori"' not in c2.get("/paga").get_data(as_text=True)

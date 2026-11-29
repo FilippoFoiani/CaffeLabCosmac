@@ -26,7 +26,7 @@ Prodotti di partenza (prezzi e nomi si cambiano da *Amministrazione*):
 ## 0. I saldi iniziali
 
 `saldi_iniziali.csv` contiene i saldi del file Excel controllato (foglio *Conto completo*). Ci sono due colonne, `saldo_caffe` e `saldo_acqua`: all'import vengono sommate nel saldo unico, ma restano visibili come due movimenti separati ("Saldo iniziale (foglio caffè)" e "(foglio acqua)").
-Acqua e Cassa sono conti comuni: compaiono nei saldi ma nessuno ci entra con il PIN. La **Macchinetta del caffè** (il conto comune che paga l'acqua per la macchinetta; prima si chiamava *Conto Caffè* e l'app lo rinomina da sola) la crea l'app da sola.
+Acqua e Cassa sono conti comuni: compaiono nei saldi ma nessuno ci entra con il PIN. La **Cassa** tiene i soldi veri, quindi il suo saldo è sempre **zero o negativo** (i soldi messi in cassa sono un debito del gruppo verso chi li ha versati): l'app rifiuta le operazioni che la porterebbero in positivo. Se dopo l'import è in positivo, in *Amministrazione → Rettifica / versamento* compare un avviso: riportala a zero con una rettifica negativa. La **Macchinetta del caffè** (il conto comune che paga l'acqua per la macchinetta; prima si chiamava *Conto Caffè* e l'app lo rinomina da sola) la crea l'app da sola.
 
 Se lo modifichi da Excel, salvalo come **CSV (separato da punto e virgola)**.
 
@@ -80,7 +80,7 @@ from app import app as application
 ## 4. Email del lunedì (consigliata)
 
 Ogni lunedì dalle 8:00 chi ha il saldo negativo vede nell'app un riquadro rosso con il messaggio
-**SALDA IL DEBITO, COMPRA IL CREDITO DI UN ALTRO UTENTE O COMPRA UNO DEI BENI** e tre pulsanti per farlo. Questo funziona subito, senza configurare nulla.
+**SALDA IL DEBITO, COMPRA IL CREDITO DI UN ALTRO UTENTE O COMPRA UNO DEI BENI** e due pulsanti per farlo: *Salda il debito* (paga chi è in credito) e *Compra uno dei beni*. Questo funziona subito, senza configurare nulla.
 
 Per mandare lo stesso messaggio anche **per email** serve un account Gmail che faccia da mittente:
 
@@ -145,17 +145,16 @@ PayPal e IBAN li vede solo chi ha fatto l'accesso all'app, nella tua scheda: si 
 
 - **Acquisto**: per ogni prodotto ci sono − e +; si sceglie la quantità di ciascuno e si tocca **Conferma** una volta sola. Il pulsante mostra quanto va a proprio carico (l'acqua per la macchinetta va sulla Macchinetta del caffè). Per 10 minuti si può annullare l'intero acquisto. Sotto *Acqua macchinetta* e *Bicchierino vuoto* c'è una riga che spiega quando segnarli: l'acqua **solo quando si mette una bottiglia nuova nella macchinetta**, il bicchierino vuoto **solo se si prende un bicchierino senza caffè** (quello del caffè è già contato). Se si scelgono caffè e bicchierino vuoto insieme compare un avviso. Le spiegazioni si cambiano in *Amministrazione → Prodotti e prezzi*, nel campo *Spiegazione sotto il prodotto*.
 - **Barra in basso**: in tutte le pagine tranne la principale, in fondo allo schermo restano sempre visibili **← Indietro** e **🏠 Home**, anche nelle pagine lunghe come i movimenti.
-- **Pagamenti tra persone**:
+- **Pagamenti tra persone**: chi è in debito vede in cima il riquadro **💶 Salda il debito: paga chi è in credito**, con tutti quelli in credito **dal credito più alto al più basso**. Il pulsante *Paga* accanto a ogni nome compila il modulo con quella persona e l'importo (il debito, ma non più del suo credito). Anche nel menu *Persona* chi è in credito viene per primo, nello stesso ordine. Per saldare non si usa la Cassa.
   - *Ho dato dei soldi a qualcuno*: se dai 5 € a chi è in credito, il tuo saldo sale di 5 € e il suo scende di 5 €. **Conta solo quando chi ha ricevuto i soldi conferma** dalla pagina *Richieste* (per la Cassa conferma un amministratore). Vale anche quando paga un amministratore: nessuno può confermare un proprio pagamento.
-  - *Mi prendo il debito di qualcuno*: ti accolli una parte del debito di un altro (come Massi con Martin sul foglio). Vale subito, perché pesa solo su di te.
+  - *Mi prendo il debito di qualcuno*: ti accolli una parte del debito di un altro (come Massi con Martin sul foglio). Vale subito, perché pesa solo su di te. Con la Cassa vuol dire «ho preso soldi dalla cassa»: si può solo finché la Cassa resta a zero o sotto.
 - **Ho comprato per il gruppo**: chi compra caffè o cialde registra la spesa. **Il credito arriva quando un amministratore la approva.** Vale anche per gli amministratori: la spesa di un admin la approva **un altro admin**; solo se nell'app c'è un unico amministratore, può approvarla lui stesso. Per la merce del magazzino (cialde, bottiglie, bicchierini) bisogna scrivere **quanti pezzi** e quanto sono costati; tutto il resto va in *Altro* con descrizione e costo. Il totale lo calcola l'app.
 - **Richieste**: qui ognuno conferma i pagamenti ricevuti e vede le proprie richieste in attesa (che può annullare). Gli amministratori vedono anche spese e nuovi accessi da approvare, e i pagamenti tra persone fermi da più di 3 giorni, che possono confermare al posto di chi doveva riceverli (tranne i propri); in cima alla pagina principale compare un avviso quando c'è qualcosa da fare. Quando una richiesta (pagamento o spesa) viene **confermata o rifiutata**, chi l'ha fatta riceve in home un ✉️ *Messaggio per te* che dice com'è andata e chi ha deciso; chi rifiuta può scrivere un **motivo** (facoltativo), che compare nel messaggio.
 - **Come funziona**: pagina con le regole, come rientrare dal debito e le linee guida per la pulizia. Si apre anche senza aver fatto l'accesso: puoi mandarne il link a chi deve iniziare.
 - **Saldi di tutti**: visibili a tutti, con il pulsante per scaricare l'**Excel** (fogli *Saldi* e *Movimenti*).
 - **Statistiche**: quanti caffè, acque e altri prodotti si consumano per giorno (ultimi 14), settimana (ultime 12), mese (ultimi 12) e anno, dal più recente, con i totali di oggi, della settimana, del mese e dell'anno e la media al giorno degli ultimi 30 giorni. Si vedono i consumi di tutti insieme, di una persona sola o di un conto comune: sono visibili a chiunque abbia fatto l'accesso. Contano solo gli acquisti segnati nell'app (non il foglio cartaceo). Come nel saldo, l'acqua per la macchinetta conta sulla **Macchinetta del caffè** (si può scegliere in «Consumi di»), non su chi l'ha presa.
-- **Avviso del lunedì**: se il saldo è negativo, dal lunedì compare il riquadro rosso con tre pulsanti:
-  - *Salda il debito*: apre «Pagamenti tra persone» già compilato con l'importo del debito e la Cassa;
-  - *Compra il credito di un altro*: stesso modulo con l'importo, scegli tu la persona in credito (sono elencate nel riquadro);
+- **Avviso del lunedì**: se il saldo è negativo, dal lunedì compare il riquadro rosso con due pulsanti:
+  - *Salda il debito*: apre «Pagamenti tra persone» con l'elenco di chi è in credito, dal credito più alto, e l'importo del debito già scritto (si salda comprando il credito di un altro, non con la Cassa);
   - *Compra uno dei beni*: apre «Ho comprato per il gruppo».
   Si può nascondere fino al lunedì successivo con «Ho capito».
 - **Profilo ed email**: la propria email per ricevere l'avviso anche per posta, e (facoltativi) **PayPal** e **IBAN** per dire come si vuole essere pagati. Come si imposta: vedi il passo 6 qui sopra.
@@ -167,6 +166,7 @@ PayPal e IBAN li vede solo chi ha fatto l'accesso all'app, nella tua scheda: si 
 
 Per l'amministratore:
 
+- **Pagina Amministrazione a tendine**: ogni sezione (Comunicazioni, Acqua, Limite di debito, Manutenzione, Avviso del lunedì, Backup, Prodotti, Acquisto per conto di qualcuno, Rettifica, Persone e conti) è chiusa e si apre toccando il titolo; **Apri tutte** le apre insieme. Si aprono da sole le sezioni con qualcosa da fare (acqua da dividere, manutenzione scaduta) e, dopo un salvataggio, quella in cui stavi lavorando.
 - **Nuovi accessi**: il primo accesso di ogni persona (e ogni nuova registrazione) resta in attesa finché un amministratore non lo approva da *Richieste*. Se qualcuno attiva l'account di un altro, rifiutalo: l'account torna libero per il vero proprietario. Chi era già entrato prima di questo aggiornamento resta attivo.
 - **Eliminare un profilo** (per chi non fa più parte del gruppo): dalla scheda della persona in *Amministrazione* → **🗑 Elimina il profilo**. Si può solo se il **saldo è 0** (prima va pareggiato con un pagamento o una rettifica) e se non ci sono richieste in attesa che la riguardano. Il profilo sparisce subito da accesso, saldi, pagamenti e statistiche, e la persona viene disconnessa. Per **3 giorni** si può ripristinare da *Amministrazione → Persone e conti → Profili eliminati*; dopo, l'app cancella da sola nome, email, PayPal, IBAN e PIN. I movimenti restano (servono ai saldi degli altri e al bilancio) con il nome «Persona eliminata».
 - **Comunicazioni e messaggi** (*Amministrazione*, in alto): scrivi il testo, scegli **A tutti** oppure **Solo a persone scelte** (spunti i nomi dall'elenco, con la ricerca) e premi **Pubblica**. Compare in home come notifica finché ognuno non spunta *Ho letto*: i messaggi personali li vedono solo i destinatari, con la scritta ✉️ *Messaggio per te*. Nell'elenco vedi a chi l'hai mandata e da quante persone è stata letta; con **Ritira** sparisce per tutti. Per scrivere a una persona sola si fa prima dalla sua scheda (tocca il nome in *Saldi di tutti*): *✉️ Scrivi un messaggio a …*.

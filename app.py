@@ -971,7 +971,7 @@ def home():
     oltre_limite = bool(limite) and mio_saldo < -limite
     avviso = None
     if mio_saldo < 0 and (oltre_limite or u["avviso_letto"] != settimana_corrente()):
-        avviso = {"cassa": conto_cassa(), "creditori": creditori(db(), 3),
+        avviso = {"creditori": creditori(db(), 3),
                   "importo": f"{-mio_saldo / 100:.2f}".replace(".", ","), "oltre_limite": oltre_limite}
     manutenzioni = [m for m in manutenzioni_con_stato() if m["da_fare"]] if u["admin"] else []
     acqua = anteprima_ripartizione() if u["admin"] else None
@@ -1001,6 +1001,15 @@ def conto_cassa():
     r = db().execute("SELECT id FROM persone WHERE speciale=1 AND attivo=1 AND LOWER(nome)='cassa'"
                      ).fetchone()
     return r["id"] if r else None
+
+
+ERRORE_CASSA = "La Cassa non può andare in positivo: tiene i soldi veri, quindi il suo saldo resta a zero o sotto."
+
+
+def cassa_in_positivo(pid, delta):
+    """Issue #17: i soldi messi nella Cassa sono un debito del gruppo, quindi il suo saldo sta a zero
+    o sotto. True se aggiungere «delta» al conto pid lo farebbe salire sopra lo zero (scendere va sempre bene)."""
+    return delta > 0 and pid == conto_cassa() and saldo(pid) + delta > 0
 
 
 def manutenzioni_con_stato(solo_attive=True):
@@ -1112,6 +1121,14 @@ def annulla(mid):
     if not m or not puo_annullare(m, g.utente):
         flash(_("Questo movimento non si può più annullare. Chiedi all'amministratore."), "errore")
         return redirect(request.referrer or url_for("home"))
+    cassa = conto_cassa()
+    if cassa:      # annullare un versamento non deve far salire la Cassa sopra lo zero (issue #17)
+        r = db().execute("SELECT COALESCE(SUM(importo_cent), 0) AS s FROM movimenti WHERE annullato=0 "
+                         "AND persona_id=? AND (id=? OR (gruppo IS NOT NULL AND gruppo=?))",
+                         (cassa, mid, m["gruppo"])).fetchone()
+        if cassa_in_positivo(cassa, -r["s"]):
+            flash(_(ERRORE_CASSA), "errore")
+            return redirect(request.referrer or url_for("home"))
     with db():
         if m["gruppo"]:
             db().execute("UPDATE movimenti SET annullato=1, annullato_da=?, annullato_ts=? "
@@ -1162,6 +1179,18 @@ def movimenti():
 def paga():
     u = g.utente
     altri = [p for p in elenco_saldi() if p["id"] != u["id"] and p["attivo"]]
+    mio_saldo = saldo(u["id"])
+    # issue #18: chi è in credito, dal credito più alto (i conti comuni restano tra gli altri)
+    in_credito = sorted((p for p in altri if not p["speciale"] and p["saldo"] > 0), key=lambda p: -p["saldo"])
+    id_credito = {p["id"] for p in in_credito}
+
+    def pagina(form):
+        return render_template("paga.html", in_credito=in_credito, form=form, mio_saldo=mio_saldo,
+                               resto=[p for p in altri if p["id"] not in id_credito],
+                               da_pagare={p["id"]: f"{min(-mio_saldo, p['saldo']) / 100:.2f}".replace(".", ",")
+                                          for p in in_credito} if mio_saldo < 0 else {},
+                               nonce=secrets.token_urlsafe(8))
+
     if request.method == "POST":
         verso = request.form.get("verso")
         altro = persona(request.form.get("controparte", type=int) or 0)
@@ -1174,10 +1203,11 @@ def paga():
             errore = "Scegli la persona."
         elif importo is None:
             errore = "Importo non valido (es. 5 oppure 2,50)."
+        elif verso == "accollo" and cassa_in_positivo(altro["id"], importo):
+            errore = ERRORE_CASSA
         if errore:
             flash(_(errore), "errore")
-            return render_template("paga.html", altri=altri, form=request.form,
-                                   nonce=secrets.token_urlsafe(8))
+            return pagina(request.form)
         if nonce_gia_usato(request.form.get("nonce")):
             return redirect(url_for("movimenti"))
         n_io, n_altro = nome_completo(u), nome_completo(altro)
@@ -1216,8 +1246,7 @@ def paga():
     precompilato = {"verso": request.args.get("verso", "dato"),
                     "importo": request.args.get("importo", ""),
                     "controparte": request.args.get("a", "")}
-    return render_template("paga.html", altri=altri, form=precompilato,
-                           nonce=secrets.token_urlsafe(8))
+    return pagina(precompilato)
 
 
 @app.route("/profilo", methods=["GET", "POST"])
@@ -1681,9 +1710,7 @@ def testo_email_avviso(p, cred, indirizzo):
         t("Ciao {nome},", nome=p["nome"]), "",
         t("il tuo saldo su {app} è {saldo}.", app=NOME_APP, saldo=euro(p["saldo"])), "",
         t(TESTO_AVVISO), "",
-        t("- Salda il debito: versa i soldi nella cassa e registralo nell'app"),
-        t("  (Pagamenti tra persone → «Ho dato dei soldi a qualcuno» → Cassa)."),
-        t("- Compra il credito di un altro utente: dai i soldi a chi è in credito e registralo"),
+        t("- Salda il debito o compra il credito di un altro utente: dai i soldi a chi è in credito e registralo"),
         *righe_cred,
         t("- Compra uno dei beni: compra caffè, acqua o altro per il gruppo e registralo"),
         t("  in «Ho comprato per il gruppo»."), "",
@@ -2042,7 +2069,9 @@ def admin():
     r = db().execute("SELECT valore FROM impostazioni WHERE chiave='backup_esito'").fetchone()
     esito_backup = json.loads(r["valore"]) if r and r["valore"] else None
     admin_attivi = [p for p in righe if p["admin"] and p["attivo"] and not p["speciale"]]
+    cassa = next((p for p in righe if p["id"] == conto_cassa()), None)
     return render_template("admin.html", righe=righe, prodotti=prodotti(solo_attivi=False),
+                           cassa_positiva=cassa if cassa and cassa["saldo"] > 0 else None,
                            esito_backup=esito_backup,
                            backup_a=[nome_completo(p) for p in admin_attivi if p["email"]],
                            backup_senza_email=[nome_completo(p) for p in admin_attivi if not p["email"]],
@@ -2084,7 +2113,7 @@ def admin_manutenzione_nuova():
             db().execute("INSERT INTO manutenzioni (nome, ogni_giorni, ultima_ts) VALUES (?,?,?)",
                          (nome, giorni, adesso()))
         flash(_("Promemoria aggiunto: {nome}, ogni {giorni} giorni.", nome=nome, giorni=giorni), "ok")
-    return redirect(url_for("admin"))
+    return redirect(url_for("admin") + "#manutenzione")
 
 
 @app.post("/admin/manutenzione/<int:mid>")
@@ -2096,11 +2125,11 @@ def admin_manutenzione(mid):
             db().execute("DELETE FROM manutenzioni_fatte WHERE manutenzione_id=?", (mid,))
             db().execute("DELETE FROM manutenzioni WHERE id=?", (mid,))
         flash(_("Promemoria eliminato: {nome}.", nome=m["nome"]), "ok")
-        return redirect(url_for("admin"))
+        return redirect(url_for("admin") + "#manutenzione")
     nome, giorni = _leggi_manutenzione_da_form()
     if not nome or not 1 <= giorni <= 730:
         flash(_("Servono un nome e un numero di giorni tra 1 e 730."), "errore")
-        return redirect(url_for("admin"))
+        return redirect(url_for("admin") + "#manutenzione")
     ultima = m["ultima_ts"]
     data = request.form.get("ultima", "").strip()          # AAAA-MM-GG dal selettore di data
     if data:
@@ -2111,12 +2140,12 @@ def admin_manutenzione(mid):
             ultima = giorno.astimezone(timezone.utc).isoformat(timespec="seconds")
         except ValueError:
             flash(_("Data non valida (non può essere nel futuro)."), "errore")
-            return redirect(url_for("admin"))
+            return redirect(url_for("admin") + "#manutenzione")
     with db():
         db().execute("UPDATE manutenzioni SET nome=?, ogni_giorni=?, ultima_ts=?, attivo=? WHERE id=?",
                      (nome, giorni, ultima, 1 if request.form.get("attivo") else 0, mid))
     flash(_("Promemoria aggiornato: {nome}.", nome=nome), "ok")
-    return redirect(url_for("admin"))
+    return redirect(url_for("admin") + "#manutenzione")
 
 
 # --------------------------------------------------------------------------
@@ -2237,7 +2266,7 @@ def admin_limite():
     cent = 0 if testo.strip("0,.€ ") == "" else leggi_euro(testo)
     if cent is None:
         flash(_("Limite non valido (es. 10 oppure 7,50; 0 = nessun limite)."), "errore")
-        return redirect(url_for("admin"))
+        return redirect(url_for("admin") + "#limite")
     modo = "blocca" if request.form.get("modo") == "blocca" else "avvisa"
     with db():
         imposta("limite_debito_cent", cent)
@@ -2245,7 +2274,7 @@ def admin_limite():
     flash(_("Limite di debito tolto.") if not cent else
           _("Limite di debito: {limite} ({modo}).", limite=euro(cent, segno=False),
             modo=_("blocca gli acquisti") if modo == "blocca" else _("avvisa e chiede conferma")), "ok")
-    return redirect(url_for("admin"))
+    return redirect(url_for("admin") + "#limite")
 
 
 @app.post("/admin/avvisi/prova")
@@ -2268,7 +2297,7 @@ def admin_avvisi_prova():
                   "ok" if n else "errore")
         except Exception as e:
             flash(_("Invio non riuscito: {errore}", errore=f"{type(e).__name__}: {e}"), "errore")
-    return redirect(url_for("admin"))
+    return redirect(url_for("admin") + "#avvisi")
 
 
 @app.get("/admin/avvisi/anteprima")
@@ -2286,13 +2315,13 @@ def admin_avvisi_anteprima():
 def admin_avvisi_invia():
     if not email_configurata():
         flash(_("Email non configurata: vedi la guida."), "errore")
-        return redirect(url_for("admin"))
+        return redirect(url_for("admin") + "#avvisi")
     esito = invia_avvisi(db(), os.environ.get("CAFFE_URL") or url_for("home", _external=True),
                          solo_se_dovuto=False)
     flash(_("Avvisi inviati: {n} su {tot}.", n=esito['inviati'], tot=esito['con_email'])
           + (" " + _("Errori: {errori}", errori="; ".join(esito["errori"])) if esito["errori"] else ""),
           "errore" if esito["errori"] else "ok")
-    return redirect(url_for("admin"))
+    return redirect(url_for("admin") + "#avvisi")
 
 
 @app.post("/admin/backup/invia")
@@ -2331,13 +2360,13 @@ def admin_prodotto(prid):
     nome, emoji, prezzo, addebito, descrizione = _leggi_prodotto_da_form()
     if not nome or prezzo is None:
         flash(_("Servono un nome e un prezzo valido."), "errore")
-        return redirect(url_for("admin"))
+        return redirect(url_for("admin") + "#prodotti")
     attivo = 1 if request.form.get("attivo") else 0
     with db():
         db().execute("UPDATE prodotti SET nome=?, emoji=?, prezzo_cent=?, addebito_id=?, attivo=?, descrizione=?"
                      " WHERE id=?", (nome, emoji, prezzo, addebito, attivo, descrizione, prid))
     flash(_("{nome} aggiornato. Il prezzo vale per gli acquisti da ora in poi.", nome=nome), "ok")
-    return redirect(url_for("admin"))
+    return redirect(url_for("admin") + "#prodotti")
 
 
 @app.post("/admin/prodotto/nuovo")
@@ -2346,13 +2375,13 @@ def admin_prodotto_nuovo():
     nome, emoji, prezzo, addebito, descrizione = _leggi_prodotto_da_form()
     if not nome or prezzo is None:
         flash(_("Servono un nome e un prezzo valido."), "errore")
-        return redirect(url_for("admin"))
+        return redirect(url_for("admin") + "#prodotti")
     ordine = (db().execute("SELECT MAX(ordine) AS m FROM prodotti").fetchone()["m"] or 0) + 1
     with db():
         db().execute("INSERT INTO prodotti (nome, emoji, prezzo_cent, addebito_id, ordine, descrizione) "
                      "VALUES (?,?,?,?,?,?)", (nome, emoji, prezzo, addebito, ordine, descrizione))
     flash(_("Prodotto aggiunto: {nome}.", nome=nome), "ok")
-    return redirect(url_for("admin"))
+    return redirect(url_for("admin") + "#prodotti")
 
 
 @app.post("/admin/persona/nuova")
@@ -2367,17 +2396,17 @@ def admin_nuova_persona():
     cent = leggi_euro(iniziale, consenti_negativo=True) if iniziale else None
     if not nome:
         flash(_("Il nome è obbligatorio."), "errore")
-        return redirect(url_for("admin"))
+        return redirect(url_for("admin") + "#persone")
     if iniziale and cent is None:
         flash(_("Saldo iniziale non valido."), "errore")
-        return redirect(url_for("admin"))
+        return redirect(url_for("admin") + "#persone")
     with db():
         cur = db().execute("INSERT INTO persone (nome, cognome, speciale, creato) "
                            "VALUES (?,?,?,?)", (nome, cognome, speciale, adesso()))
         if cent:
             registra(cur.lastrowid, "iniziale", cent, creato_da=g.utente["id"])
     flash(_("Aggiunto: {nome}.", nome=f"{nome} {cognome}".strip()), "ok")
-    return redirect(url_for("admin"))
+    return redirect(url_for("admin") + "#persone")
 
 
 # --------------------------------------------------------------------------
@@ -2444,7 +2473,7 @@ def admin_ripristina_persona(pid):
     p = persona(pid) or abort(404)
     if not p["eliminato_ts"] or p["anonimizzato"]:
         flash(_("Questo profilo non si può più ripristinare."), "errore")
-        return redirect(url_for("admin"))
+        return redirect(url_for("admin") + "#eliminati")
     with db():
         db().execute("UPDATE persone SET attivo=1, eliminato_ts='', eliminato_da=NULL WHERE id=?", (pid,))
     flash(_("Profilo di {nome} ripristinato.", nome=nome_completo(p)), "ok")
@@ -2499,12 +2528,14 @@ def admin_rettifica():
     nota = request.form.get("nota", "").strip()[:200]
     if not p or cent is None or not nota:
         flash(_("Per la rettifica servono persona, importo (anche negativo) e motivo."), "errore")
+    elif cassa_in_positivo(p["id"], cent):
+        flash(_(ERRORE_CASSA), "errore")
     else:
         with db():
             registra(p["id"], "rettifica", cent, nota=f"Rettifica: {nota}",
                      creato_da=g.utente["id"])
         flash(_("Rettifica registrata per {nome}: {importo}.", nome=nome_completo(p), importo=euro(cent)), "ok")
-    return redirect(url_for("admin"))
+    return redirect(url_for("admin") + "#rettifica")
 
 
 # --------------------------------------------------------------------------
@@ -2761,7 +2792,7 @@ def admin_acquisto_per():
                            creato_da=g.utente["id"])
             scala_magazzino(mid, pr["id"], qta, p["id"])
         flash(_("Segnato {cosa} a {nome}.", cosa=etichetta_prodotto(pr, qta), nome=nome_completo(p)), "ok")
-    return redirect(url_for("admin"))
+    return redirect(url_for("admin") + "#acquisto-per")
 
 
 @app.get("/admin/backup")

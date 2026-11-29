@@ -15,8 +15,11 @@
 <a class="avviso-richieste{% if not n_da_approvare %} vuoto{% endif %}" href="{{ url_for('richieste') }}">📝 {{ _('Richieste da approvare: {n}', n=n_da_approvare) }} →</a>
 <a class="avviso-richieste vuoto" href="{{ url_for('admin_registro') }}">🗂 {{ _('Registro approvazioni: chi ha approvato cosa') }} →</a>
 
-<section class="scheda" id="comunicazioni">
-  <h2>📣 {{ _('Comunicazioni e messaggi') }}</h2>
+<p class="riga-campi tra"><span class="piccolo">{{ _('Tocca una voce per aprirla.') }}</span>
+  <button type="button" class="link-btn" id="apri-tutte" data-apri="{{ _('Apri tutte') }}" data-chiudi="{{ _('Chiudi tutte') }}">{{ _('Apri tutte') }}</button></p>
+
+<details class="scheda sezione-admin" id="comunicazioni" {% if scelto %}open{% endif %}>
+  <summary><h2>📣 {{ _('Comunicazioni e messaggi') }}</h2></summary>
   <p class="aiuto">{{ _("Compare in home come notifica, finché ognuno non spunta «Ho letto». Puoi mandarla a tutti o solo ad alcune persone, e ritirarla quando non serve più.") }}</p>
   <form method="post" action="{{ url_for('admin_comunicazione_nuova') }}" class="modulo" id="modulo-comunicazione">
     <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
@@ -56,11 +59,11 @@
     {% endfor %}
   </ul>
   {% endif %}
-</section>
+</details>
 
 {% if acqua %}
-<section class="scheda" id="acqua">
-  <h2>🫗 {{ _('Acqua della macchinetta') }}</h2>
+<details class="scheda sezione-admin" id="acqua" {% if acqua.da_fare %}open{% endif %}>
+  <summary><h2>🫗 {{ _('Acqua della macchinetta') }}</h2></summary>
   <p class="aiuto">{{ _("L'acqua per la macchinetta la paga il conto «{conto}». Quando il suo debito arriva alla soglia, dividilo tra le persone attive che hanno preso caffè, in proporzione a quanti ne hanno presi dall'ultima divisione. Ognuno riceve un messaggio con la sua quota.", conto=acqua.conto|nome) }}</p>
   <p>{{ _('Debito del conto adesso:') }} <strong class="{% if acqua.debito %}neg{% endif %}">{{ (-acqua.debito)|euro }}</strong>
     · {{ _('caffè contati: {n}', n=acqua.caffe) }}
@@ -89,11 +92,11 @@
     <button type="submit" class="btn secondario">{{ _('Salva la soglia') }}</button>
   </form>
   <p class="piccolo">{{ _('Alla soglia gli amministratori vedono un avviso in home. 0 = nessun avviso. Una divisione sbagliata si annulla tutta da «Tutti i movimenti».') }}</p>
-</section>
+</details>
 {% endif %}
 
-<section class="scheda" id="limite">
-  <h2>🚫 {{ _('Limite di debito') }}</h2>
+<details class="scheda sezione-admin" id="limite">
+  <summary><h2>🚫 {{ _('Limite di debito') }}</h2></summary>
   <p class="aiuto">{{ _('Chi supera il limite vede un avviso fisso in cima alla pagina. Puoi scegliere se gli acquisti oltre il limite vengono bloccati o se basta una conferma. 0 = nessun limite.') }}</p>
   <form method="post" action="{{ url_for('admin_limite') }}" class="modulo">
     <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
@@ -107,10 +110,10 @@
     <button type="submit" class="btn">{{ _('Salva') }}</button>
   </form>
   {% if limite %}<p class="piccolo">{{ _('Oltre il limite adesso: {n}', n=n_oltre) }}</p>{% endif %}
-</section>
+</details>
 
-<section class="scheda" id="manutenzione">
-  <h2>🔧 {{ _('Manutenzione della macchinetta') }}</h2>
+<details class="scheda sezione-admin" id="manutenzione" {% if manutenzioni|selectattr('attivo')|selectattr('da_fare')|list %}open{% endif %}>
+  <summary><h2>🔧 {{ _('Manutenzione della macchinetta') }}</h2></summary>
   <p class="aiuto">{{ _('Quando un lavoro è da fare, gli amministratori lo vedono in cima alla pagina principale. Con «Fatta» il conteggio riparte da oggi.') }}</p>
   {% for m in manutenzioni %}
   <form method="post" action="{{ url_for('admin_manutenzione', mid=m.id) }}" class="modulo prodotto-admin{% if not m.attivo %} spento{% endif %}">
@@ -161,10 +164,10 @@
     {% for f in storico_manutenzioni %}<li>{{ f.ts|ora }} · {{ _(f.nome) }}{% if f.pn %} · {{ f.pn }} {{ f.pc }}{% endif %}</li>{% endfor %}
   </ul>
   {% endif %}
-</section>
+</details>
 
-<section class="scheda">
-  <h2>📢 {{ _('Avviso del lunedì') }}</h2>
+<details class="scheda sezione-admin" id="avvisi">
+  <summary><h2>📢 {{ _('Avviso del lunedì') }}</h2></summary>
   <p class="aiuto">{{ _('Ogni lunedì (dalle 8:00) chi ha il saldo negativo vede in app il messaggio «{testo}».', testo=_('SALDA IL DEBITO, COMPRA IL CREDITO DI UN ALTRO UTENTE O COMPRA UNO DEI BENI')) }}{% if email_attiva %} {{ _('Lo riceve anche per email.') }}{% endif %}</p>
   <ul class="elenco-stato">
     <li>{{ _('In negativo adesso:') }} <strong>{{ n_negativo }}</strong> {% if n_senza_email %}({{ _("{n} senza email: vedono solo l'avviso in app", n=n_senza_email) }}){% endif %}</li>
@@ -184,10 +187,10 @@
     </form>
   </div>
   {% endif %}
-</section>
+</details>
 
-<section class="scheda" id="backup">
-  <h2>💾 {{ _('Backup settimanale') }}</h2>
+<details class="scheda sezione-admin" id="backup">
+  <summary><h2>💾 {{ _('Backup settimanale') }}</h2></summary>
   <p class="aiuto">{{ _("Ogni lunedì (dalle 8:00) gli amministratori con l'email nel Profilo ricevono l'Excel e il database completo. Se l'account PythonAnywhere si perde, con il database si rimette tutto com'era.") }}</p>
   <ul class="elenco-stato">
     <li>{{ _('Lo ricevono:') }} {% if backup_a %}<strong>{{ backup_a|join(', ') }}</strong>{% else %}<strong class="neg">{{ _('nessuno') }}</strong> ({{ _('aggiungi la tua email nel Profilo') }}){% endif %}</li>
@@ -202,10 +205,10 @@
   </form>
   {% endif %}
   <p class="piccolo">{{ _('Puoi anche scaricarli quando vuoi con i pulsanti «Excel» e «Backup» in cima alla pagina.') }}</p>
-</section>
+</details>
 
-<section class="scheda">
-  <h2>{{ _('Prodotti e prezzi') }}</h2>
+<details class="scheda sezione-admin" id="prodotti">
+  <summary><h2>🏷 {{ _('Prodotti e prezzi') }}</h2></summary>
   <p class="aiuto">{{ _("Un nuovo prezzo vale solo per gli acquisti da ora in poi. Si può scegliere se paga chi lo prende oppure un conto comune (es. l'acqua per la macchinetta la paga la Macchinetta del caffè).") }}</p>
   {% for pr in prodotti %}
   <form method="post" action="{{ url_for('admin_prodotto', prid=pr.id) }}" class="modulo prodotto-admin{% if not pr.attivo %} spento{% endif %}">
@@ -244,10 +247,10 @@
       <button type="submit" class="btn">{{ _('Aggiungi') }}</button>
     </form>
   </details>
-</section>
+</details>
 
-<section class="scheda">
-  <h2>{{ _('Segna un acquisto per conto di qualcuno') }}</h2>
+<details class="scheda sezione-admin" id="acquisto-per">
+  <summary><h2>🧾 {{ _('Segna un acquisto per conto di qualcuno') }}</h2></summary>
   <p class="aiuto">{{ _('Per chi non ha il telefono, o per caricare qualcosa direttamente su un conto comune.') }}</p>
   <form method="post" action="{{ url_for('admin_acquisto_per') }}" class="modulo">
     <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
@@ -263,11 +266,13 @@
     </div>
     <button type="submit" class="btn">{{ _('Segna') }}</button>
   </form>
-</section>
+</details>
 
-<section class="scheda">
-  <h2>{{ _('Rettifica / versamento') }}</h2>
+<details class="scheda sezione-admin" id="rettifica">
+  <summary><h2>✏️ {{ _('Rettifica / versamento') }}</h2></summary>
   <p class="aiuto">{{ _('Per correggere un errore o registrare soldi versati a te o nella cassa. Importo positivo = più credito, negativo = più debito.') }}</p>
+  <p class="aiuto">{{ _('La Cassa tiene i soldi veri: il suo saldo resta a zero o sotto, quindi non accetta rettifiche che la porterebbero in positivo.') }}</p>
+  {% if cassa_positiva %}<p class="avviso errore">⚠️ {{ _('La Cassa è in positivo ({saldo}): non dovrebbe succedere. Controlla i suoi movimenti e riportala a zero con una rettifica negativa.', saldo=cassa_positiva.saldo|euro) }}</p>{% endif %}
   <form method="post" action="{{ url_for('admin_rettifica') }}" class="modulo">
     <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
     <select name="persona_id" required aria-label="{{ _('Persona') }}">
@@ -278,10 +283,10 @@
     <input name="nota" maxlength="200" placeholder="{{ _('Motivo (obbligatorio)') }}" required aria-label="{{ _('Motivo (obbligatorio)') }}">
     <button type="submit" class="btn">{{ _('Registra') }}</button>
   </form>
-</section>
+</details>
 
-<section class="scheda">
-  <h2>{{ _('Persone e conti') }}</h2>
+<details class="scheda sezione-admin" id="persone">
+  <summary><h2>👥 {{ _('Persone e conti') }}</h2></summary>
   <ul class="lista">
     {% for r in righe if not r.eliminato_ts %}
     <li class="{% if not r.attivo %}spento{% endif %}">
@@ -322,11 +327,37 @@
     <label class="spunta"><input type="checkbox" name="speciale" value="1"> {{ _('Conto comune senza accesso (es. Cassa)') }}</label>
     <button type="submit" class="btn">{{ _('Aggiungi') }}</button>
   </form>
-</section>
+</details>
 {% endblock %}
 
 {% block script %}
 <script>
+  // Sezioni a tendina (issue #16): l'ancora nell'indirizzo (es. dopo un salvataggio) apre la sua sezione
+  (function () {
+    var sezioni = document.querySelectorAll('details.sezione-admin');
+    var btn = document.getElementById('apri-tutte');
+    function tutteAperte() {
+      return Array.prototype.every.call(sezioni, function (d) { return d.open; });
+    }
+    function aggiornaBtn() { btn.textContent = tutteAperte() ? btn.dataset.chiudi : btn.dataset.apri; }
+    function apriAncora() {
+      var el = location.hash && document.getElementById(decodeURIComponent(location.hash.slice(1)));
+      if (!el) { return; }
+      for (var d = el.closest('details'); d; d = d.parentElement && d.parentElement.closest('details')) {
+        d.open = true;
+      }
+      el.scrollIntoView();
+    }
+    btn.addEventListener('click', function () {
+      var apri = !tutteAperte();
+      sezioni.forEach(function (d) { d.open = apri; });
+    });
+    sezioni.forEach(function (d) { d.addEventListener('toggle', aggiornaBtn); });
+    window.addEventListener('hashchange', apriAncora);
+    apriAncora();
+    aggiornaBtn();
+  })();
+
   // Messaggi personali: mostra l'elenco delle persone solo con «Solo a persone scelte», con la ricerca per nome
   (function () {
     var f = document.getElementById('modulo-comunicazione');

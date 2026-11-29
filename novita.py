@@ -9,6 +9,19 @@ Chi ha creato l'account dopo quella data non la vede (per lui non è una novità
 
 NOVITA = [
     {
+        "id": "2026-11-29",
+        "it": [
+            "💶 «Salda il debito» ora mostra chi è in credito, dal credito più alto: tocca «Paga» accanto a un nome e il modulo è già compilato.",
+            "🏦 La Cassa non va più in positivo e non serve per saldare: si salda pagando chi è in credito.",
+            "🗂 Amministrazione: le sezioni ora sono a tendina, si apre solo quella che serve.",
+        ],
+        "en": [
+            "💶 “Settle your debt” now shows who is in credit, highest first: tap “Pay” next to a name and the form is filled in.",
+            "🏦 The cash box can no longer go positive and is not used to settle debts: you settle by paying someone in credit.",
+            "🗂 Administration: sections are now collapsible, so you open only the one you need.",
+        ],
+    },
+    {
         "id": "2026-11-12b",
         "it": [
             "✉️ L'email del lunedì ora elenca tutti quelli in credito, con il link alla loro scheda per vedere come vogliono essere pagati.",

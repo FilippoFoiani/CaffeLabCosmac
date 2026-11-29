@@ -180,6 +180,16 @@ input[type=checkbox], input[type=radio] { width: auto; }
 .campo-prezzo { width: 86px; flex: 0 0 86px; }
 .prodotto-admin.spento { opacity: .6; }
 details summary { cursor: pointer; font-weight: 700; color: var(--caffe); margin-top: 14px; }
+/* Amministrazione: ogni sezione è una tendina (issue #16) */
+.sezione-admin { padding: 0; scroll-margin-top: 12px; }
+.sezione-admin > summary { list-style: none; display: flex; align-items: center; justify-content: space-between;
+                           gap: 10px; margin: 0; padding: 14px 16px; color: inherit; }
+.sezione-admin > summary::-webkit-details-marker { display: none; }
+.sezione-admin > summary::after { content: "▸"; color: var(--caffe); font-size: 18px; transition: transform .15s; }
+.sezione-admin[open] > summary::after { transform: rotate(90deg); }
+.sezione-admin > summary h2 { margin: 0; }
+.sezione-admin[open] { padding: 0 16px 16px; }
+.sezione-admin[open] > summary { margin: 0 -16px; }
 .email-anteprima { white-space: pre-wrap; word-break: break-word; font-size: 13px; border: 1px solid var(--grigio); border-radius: 8px; padding: 10px; margin: 8px 0 0; }
 .riga-campi.tra { justify-content: space-between; }
 
