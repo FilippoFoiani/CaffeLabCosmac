@@ -1661,3 +1661,53 @@ def test_prezzo_adattivo():
     assert round(costo(zuc), 4) == 39.1667 and prezzo(tis) == 79     # (5 × 0,175 + 5,00) / 15 = 0,3917 → 2 × = 0,79
     # tolto dalla home, per non disturbare gli altri test
     admin.post(f"/admin/prodotto/{tis}", data={"_csrf": toka, "nome": "Tisana allo zenzero", "emoji": "🍵", "prezzo": "0,40"})
+
+
+def test_controllo_dei_conti():
+    """Patrimonio = merce − saldi, spiegato voce per voce al centesimo; «Controllo fatto» fa ripartire
+    il confronto e toglie il promemoria in home."""
+    admin = entra_come_admin()
+    toka, _html = csrf(admin, "/admin")
+
+    def conti():
+        with app.app_context():
+            return modulo.controllo_conti()
+
+    c = conti()
+    assert c["patrimonio"] == c["magazzino"] - c["totale_saldi"]
+    assert c["totale_saldi"] == c["crediti"] + c["debiti"] + c["comuni"]
+    assert c["scarto"] == 0                                  # dopo tutti i test precedenti le voci spiegano tutto
+    assert c["partenza"] + c["variazione"] == c["patrimonio"]
+
+    # mai fatto: promemoria in home per gli admin, sezione aperta in Amministrazione
+    assert "Controllo dei conti: non è ancora stato fatto" in admin.get("/").get_data(as_text=True)
+    pagina = admin.get("/admin").get_data(as_text=True)
+    assert re.search(r'id="conti" open', pagina) and "Patrimonio del gruppo" in pagina
+    assert "Le voci spiegano tutto il patrimonio" in pagina
+    utente = app.test_client()
+    entra(utente, "Agnese")
+    assert "#conti" not in utente.get("/").get_data(as_text=True)          # chi non è admin non ha il promemoria
+
+    admin.post("/admin/conti/controllato", data={"_csrf": toka})
+    assert "#conti" not in admin.get("/").get_data(as_text=True)          # niente più promemoria
+    assert not re.search(r'id="conti" open', admin.get("/admin").get_data(as_text=True))
+
+    # una rettifica di +2 € a una persona: il patrimonio scende di 2 € e il controllo lo mostra
+    admin.post("/admin/rettifica", data={"_csrf": toka, "persona_id": id_di("Agnese"), "importo": "2",
+                                         "nota": "prova controllo"})
+    dopo = conti()
+    assert dopo["patrimonio"] == c["patrimonio"] - 200 and dopo["scarto"] == 0
+    with app.app_context():
+        with app.test_request_context():
+            dati = modulo.dati_controllo_conti()
+    assert dati["da_allora"]["rettifiche"] == -200 and dati["da_allora"]["patrimonio"] == -200
+    assert any("prova controllo" in r["nota"] for r in dati["rettifiche_recenti"])
+
+    # dopo un mese torna il promemoria
+    with app.app_context():
+        d = modulo.db()
+        ultimo = json.loads(d.execute("SELECT valore FROM impostazioni WHERE chiave='controllo_conti'").fetchone()[0])
+        ultimo["ts"] = "2026-01-01T00:00:00+00:00"
+        d.execute("UPDATE impostazioni SET valore=? WHERE chiave='controllo_conti'", (json.dumps(ultimo),))
+        d.commit()
+    assert "più di un mese" in admin.get("/").get_data(as_text=True)

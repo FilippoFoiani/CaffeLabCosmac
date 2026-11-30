@@ -972,6 +972,99 @@ EN = {
     "prezzo adattivo attivato": "adaptive price turned on",
     "aggiornamento dell'app": "app update",
     "cambiato a mano": "changed by hand",
+    # --- controllo dei conti ---
+    "Controllo dei conti: è passato più di un mese dall'ultimo":
+        'Accounts check: more than a month since the last one',
+    'Controllo dei conti: non è ancora stato fatto':
+        'Accounts check: not done yet',
+    'Merce trovata alla prima conta':
+        'Goods found at the first count',
+    "cialde, bottiglie e bicchierini che c'erano già quando è partito il magazzino: nessuno li ha in credito nell'app":
+        'pods, bottles and cups that were already there when stock tracking started: nobody has them as credit in the app',
+    'Saldi iniziali dal foglio':
+        'Starting balances from the paper sheet',
+    'crediti e debiti di partenza: un credito iniziale è un debito del gruppo':
+        'starting credits and debts: a starting credit is a debt of the group',
+    'Margine sui prezzi':
+        'Margin on prices',
+    'quanto è stato incassato in più del costo della merce consumata; con il prezzo adattivo resta quasi fermo':
+        'how much was collected above the cost of the goods used; with adaptive prices it barely moves',
+    'Acquisti che non consumano merce':
+        'Purchases that use no goods',
+    'prodotti senza ricetta, e quelli segnati prima che ci fosse il magazzino':
+        'products without a recipe, and those recorded before stock tracking existed',
+    'Rettifiche':
+        'Adjustments',
+    'soldi accreditati (−) o addebitati (+) da un amministratore, conguagli compresi':
+        'money credited (−) or charged (+) by an administrator, settlements included',
+    'Spese «altro»':
+        '“Other” purchases',
+    'credito dato per cose che non entrano in magazzino (zucchero, decalcificante…)':
+        "credit given for things that don't go into stock (sugar, descaler…)",
+    'Pezzi spariti o trovati alle conte':
+        'Pieces missing or found at counts',
+    'di solito caffè non segnati: si vedono solo dopo una conta in Magazzino':
+        'usually unrecorded coffees: they only show up after a count in Stock',
+    'Controllo dei conti':
+        'Accounts check',
+    'Ogni saldo è un conto tra una persona e il gruppo: chi è in credito ha anticipato soldi e il gruppo glieli deve, chi è in debito li deve al gruppo. Il gruppo possiede la merce in magazzino. Quindi il patrimonio del gruppo è il valore della merce meno la somma di tutti i saldi.':
+        "Each balance is an account between a person and the group: whoever is in credit advanced money and the group owes it to them, whoever is in debt owes it to the group. The group owns the goods in stock. So the group's net worth is the value of the goods minus the sum of all balances.",
+    'Con il prezzo adattivo caffè e acqua costano quanto la merce, quindi il patrimonio dovrebbe restare fermo. Si muove solo per i motivi elencati qui sotto: ognuno ha una spiegazione.':
+        'With adaptive prices coffee and water cost as much as the goods, so the net worth should stay still. It only moves for the reasons listed below: each one has an explanation.',
+    'Adesso':
+        'Now',
+    'Merce in magazzino (al costo medio)':
+        'Goods in stock (at average cost)',
+    'Crediti delle persone (il gruppo li deve)':
+        "People's credits (the group owes them)",
+    'Debiti delle persone (li devono al gruppo)':
+        "People's debts (they owe them to the group)",
+    'Patrimonio del gruppo':
+        "Group's net worth",
+    'Senza costo, quindi non contati: {articoli}. Metti un costo di riferimento in Magazzino.':
+        'No cost, so not counted: {articoli}. Set a reference cost in Stock.',
+    'Da dove viene':
+        'Where it comes from',
+    'Patrimonio di partenza':
+        'Starting net worth',
+    'Variazione':
+        'Change',
+    'Patrimonio adesso':
+        'Net worth now',
+    "Restano {scarto} che queste voci non spiegano: succede con una giacenza negativa o una spesa annullata dopo l'approvazione. Conta i pezzi in Magazzino e ricontrolla.":
+        "{scarto} remain that these items don't explain: it happens with negative stock or a purchase cancelled after approval. Count the pieces in Stock and check again.",
+    'Le voci spiegano tutto il patrimonio, al centesimo.':
+        'The items explain the whole net worth, to the cent.',
+    'Controllo periodico':
+        'Periodic check',
+    'Conta i pezzi veri in Magazzino («Pezzi contati»): solo così si vedono i caffè non segnati.':
+        'Count the real pieces in Stock (“Pieces counted”): only then do unrecorded coffees show up.',
+    "Guarda qui sotto cos'è cambiato dall'ultimo controllo: ogni voce deve avere una spiegazione.":
+        'Look below at what changed since the last check: every item must have an explanation.',
+    'Se torna tutto, premi «Controllo fatto». Il prossimo controllo partirà da qui.':
+        'If everything adds up, press “Check done”. The next check will start from here.',
+    'Ultimo controllo: {data}.':
+        'Last check: {data}.',
+    'da allora':
+        'since then',
+    'Nessun cambiamento da spiegare.':
+        'No changes to explain.',
+    'Patrimonio':
+        'Net worth',
+    'Nessun controllo fatto finora.':
+        'No check done so far.',
+    "Rettifiche dall'ultimo controllo: {n}":
+        'Adjustments since the last check: {n}',
+    'Ultime rettifiche: {n}':
+        'Latest adjustments: {n}',
+    'Hai contato i pezzi in Magazzino e ogni voce ha una spiegazione?':
+        'Did you count the pieces in Stock, and does every item have an explanation?',
+    'Controllo fatto':
+        'Check done',
+    "Dopo {n} giorni dall'ultimo controllo gli amministratori vedono un promemoria in home.":
+        '{n} days after the last check, administrators see a reminder on the home page.',
+    "Controllo dei conti segnato come fatto: la prossima volta vedrai cos'è cambiato da oggi.":
+        "Accounts check marked as done: next time you'll see what changed since today.",
 }
 
 
