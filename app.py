@@ -591,35 +591,68 @@ def carica_magazzino(richiesta_id, chi, con=None):
 # --------------------------------------------------------------------------
 # Prezzo adattivo (issue #21): il prezzo segue il costo medio della merce in magazzino
 # --------------------------------------------------------------------------
-def costi_medi(con=None):
-    """Costo di un pezzo di ogni articolo, in centesimi con i decimali (None = sconosciuto).
+def ripercorri_magazzino(con=None):
+    """Ripercorre il registro del magazzino articolo per articolo, al costo medio ponderato.
 
-    È la media ponderata sulla giacenza: a ogni spesa approvata
-        nuovo costo = (giacenza × costo attuale + costo della spesa) / (giacenza + pezzi comprati).
-    Consumi e conte cambiano la giacenza ma non il costo di un pezzo: i pezzi spariti alle conte
-    non entrano nel prezzo (si vedono nel Bilancio). La merce che c'era prima della prima spesa
-    vale il costo di riferimento dell'articolo, o se manca il costo medio di tutte le sue spese,
-    come nel Bilancio. Senza spese vale il costo di riferimento."""
+    A ogni spesa approvata il costo di un pezzo diventa
+        (giacenza × costo attuale + costo della spesa) / (giacenza + pezzi comprati).
+    Consumi e conte cambiano la giacenza ma non il costo di un pezzo. La merce che c'era prima
+    della prima spesa vale il costo di riferimento dell'articolo, o se manca il costo medio di
+    tutte le sue spese, come nel Bilancio. Per ogni articolo restituisce, in centesimi con i decimali
+    (None = costo sconosciuto): «costo» di un pezzo adesso, «giacenza», «valore_iniziale» (la merce
+    della prima conta), «caricato» (spese), «consumato» (acquisti) e «differenze» (conte dopo la
+    prima: negativo = pezzi spariti)."""
     con = con or db()
-    stato = {a["id"]: {"q": 0, "medio": None, "rif": a["costo_rif_cent"]}
-             for a in con.execute("SELECT id, costo_rif_cent FROM articoli")}
-    totali = {r["articolo_id"]: r["spesa"] / r["pezzi"] for r in con.execute(
+    stato = {}
+    for a in con.execute("SELECT id, nome, emoji, costo_rif_cent FROM articoli ORDER BY ordine, id"):
+        stato[a["id"]] = {"articolo": a, "q": 0, "medio": None, "contato": False, "iniziale": 0,
+                          "caricato": 0, "consumato": 0.0, "differenze": 0.0, "pezzi_differenze": 0}
+    medie = {r["articolo_id"]: r["spesa"] / r["pezzi"] for r in con.execute(
         "SELECT articolo_id, SUM(costo_cent) AS spesa, SUM(qta) AS pezzi FROM magazzino "
         "WHERE tipo='carico' GROUP BY articolo_id HAVING SUM(qta) > 0")}
+    for s in stato.values():
+        rif = s["articolo"]["costo_rif_cent"]
+        s["partenza"] = rif if rif is not None else medie.get(s["articolo"]["id"])
     for r in con.execute("""SELECT g.articolo_id, g.tipo, g.qta, g.costo_cent FROM magazzino g
                             LEFT JOIN movimenti m ON m.id = g.movimento_id
                             WHERE COALESCE(m.annullato, 0) = 0 ORDER BY g.id"""):
         s = stato.get(r["articolo_id"])
         if s is None:
             continue
-        if r["tipo"] == "carico" and r["qta"] > 0:
-            prima = max(s["q"], 0)
-            medio = s["medio"]
-            if medio is None:
-                medio = s["rif"] if s["rif"] is not None else totali[r["articolo_id"]]
-            s["medio"] = (prima * medio + r["costo_cent"]) / (prima + r["qta"])
+        unita = s["medio"] if s["medio"] is not None else s["partenza"]
+        if r["tipo"] == "carico":
+            if r["qta"] > 0:
+                prima = max(s["q"], 0)
+                base = unita if unita is not None else r["costo_cent"] / r["qta"]
+                s["medio"] = (prima * base + r["costo_cent"]) / (prima + r["qta"])
+            s["caricato"] += r["costo_cent"]
+        elif r["tipo"] == "consumo":
+            s["consumato"] += -r["qta"] * (unita or 0)
+        elif r["tipo"] == "inventario":
+            if not s["contato"]:                       # la prima conta è la merce di partenza
+                s["iniziale"] += r["qta"]
+                s["contato"] = True
+            else:
+                s["differenze"] += r["qta"] * (unita or 0)
+                s["pezzi_differenze"] += r["qta"]
         s["q"] += r["qta"]
-    return {aid: s["medio"] if s["medio"] is not None else s["rif"] for aid, s in stato.items()}
+    risultato = {}
+    for aid, s in stato.items():
+        costo = s["medio"] if s["medio"] is not None else s["partenza"]
+        risultato[aid] = {
+            "articolo": s["articolo"], "costo": costo, "giacenza": s["q"], "pezzi_iniziali": s["iniziale"],
+            "noto": costo is not None,
+            "valore": None if costo is None else max(s["q"], 0) * costo,
+            "valore_iniziale": None if s["partenza"] is None else s["iniziale"] * s["partenza"],
+            "caricato": s["caricato"], "consumato": s["consumato"],
+            "differenze": s["differenze"], "pezzi_differenze": s["pezzi_differenze"],
+        }
+    return risultato
+
+
+def costi_medi(con=None):
+    """Costo di un pezzo di ogni articolo adesso, in centesimi con i decimali (None = sconosciuto)."""
+    return {aid: x["costo"] for aid, x in ripercorri_magazzino(con).items()}
 
 
 def calcola_prezzo(prodotto_id, costi=None, con=None):
@@ -1110,6 +1143,7 @@ def home():
     da_comprare = articoli_da_comprare() if u["admin"] or mio_saldo < 0 else []
     return render_template("home.html", saldo=mio_saldo, ultimi=ultimi, nomi=nomi, avviso=avviso,
                            manutenzioni=manutenzioni, limite=limite, limite_modo=modo, da_comprare=da_comprare,
+                           controllo_conti=controllo_conti_da_fare() if u["admin"] else None,
                            novita=novita_da_leggere(u), comunicazioni=comunicazioni_da_leggere(u["id"]),
                            acqua=acqua if acqua and acqua["da_fare"] else None,
                            da_fare=conta_da_fare(u), mie_in_attesa=mie_richieste_in_attesa(u["id"]),
@@ -2206,6 +2240,7 @@ def admin():
     cassa = next((p for p in righe if p["id"] == conto_cassa()), None)
     costi = costi_medi()
     return render_template("admin.html", righe=righe, prodotti=prodotti(solo_attivi=False),
+                           **dati_controllo_conti(),
                            calcoli={pr["id"]: calcola_prezzo(pr["id"], costi) for pr in prodotti(solo_attivi=False)},
                            ultimi_prezzi=ultimi_prezzi(), motivi_prezzo=MOTIVI_PREZZO,
                            cassa_positiva=cassa if cassa and cassa["saldo"] > 0 else None,
@@ -2865,6 +2900,120 @@ def bilancio_magazzino():
                                              "valore_differenze", "valore_giacenza")}
     totali.update({k: somma(k, per_prod) for k in ("incasso", "costo", "margine")})
     return elenco, per_prod, totali
+
+
+# --------------------------------------------------------------------------
+# Controllo dei conti: quanto possiede il gruppo e perché (pagina Amministrazione)
+# --------------------------------------------------------------------------
+GIORNI_CONTROLLO_CONTI = 30                 # dopo un mese senza controllo, promemoria in home agli admin
+# Voci che spiegano il patrimonio, nell'ordine in cui si mostrano. Tutte in centesimi, col segno
+# con cui entrano nel patrimonio (merce − saldi).
+VOCI_CONTI = ("merce_iniziale", "saldi_iniziali", "margine", "senza_merce", "rettifiche", "spese_altro",
+              "differenze")
+
+
+def controllo_conti(con=None):
+    """Il patrimonio del gruppo = valore della merce in magazzino − somma di tutti i saldi
+    (un credito è un debito del gruppo verso quella persona, un debito è un suo credito).
+
+    Si spiega tutto con poche voci, dall'inizio del magazzino:
+        merce trovata alla prima conta − saldi iniziali del foglio        = patrimonio di partenza
+        + margine sui prezzi (incassato − costo della merce consumata)
+        + acquisti che non consumano merce (prodotti senza ricetta, caffè di prima del magazzino)
+        − rettifiche (soldi dati o tolti dall'admin)
+        − spese «altro» (credito per cose che non entrano in magazzino)
+        ± differenze alle conte (pezzi spariti o trovati)                 = variazione
+    «scarto» è quello che resta: deve essere 0 (lo è salvo giacenze negative o spese annullate
+    dopo l'approvazione). La merce è al costo medio ponderato, lo stesso del prezzo adattivo;
+    gli articoli senza costo non si contano e sono in «senza_costo»."""
+    con = con or db()
+    mag = ripercorri_magazzino(con)
+    noti = [x for x in mag.values() if x["noto"]]
+    senza_costo = [x for x in mag.values() if not x["noto"] and (x["giacenza"] or x["pezzi_iniziali"])]
+    somma = lambda sql, *a: con.execute(sql, a).fetchone()[0] or 0
+    totale_saldi = somma("SELECT SUM(importo_cent) FROM movimenti WHERE annullato=0")
+    per_tipo = {r["tipo"]: r["s"] for r in con.execute(
+        "SELECT tipo, SUM(importo_cent) AS s FROM movimenti WHERE annullato=0 GROUP BY tipo")}
+    saldi = con.execute("""SELECT p.speciale, COALESCE(SUM(m.importo_cent), 0) AS saldo FROM persone p
+                           LEFT JOIN movimenti m ON m.persona_id = p.id AND m.annullato = 0
+                           GROUP BY p.id""").fetchall()
+    acquisti = -per_tipo.get("acquisto", 0)
+    senza_merce = -somma("""SELECT SUM(importo_cent) FROM movimenti m WHERE annullato=0 AND tipo='acquisto'
+                            AND NOT EXISTS (SELECT 1 FROM magazzino g WHERE g.movimento_id = m.id)""")
+    caricato = sum(x["caricato"] for x in mag.values())
+    magazzino = sum(x["valore"] for x in noti)
+    voci = {
+        "merce_iniziale": sum(x["valore_iniziale"] or 0 for x in noti),
+        "saldi_iniziali": -per_tipo.get("iniziale", 0),
+        "margine": (acquisti - senza_merce) - sum(x["consumato"] for x in noti),
+        "senza_merce": senza_merce,
+        "rettifiche": -per_tipo.get("rettifica", 0),
+        "spese_altro": -(per_tipo.get("spesa", 0) - caricato),
+        "differenze": sum(x["differenze"] for x in noti),
+    }
+    patrimonio = magazzino - totale_saldi
+    tondo = lambda v: int(round(v))
+    partenza = voci["merce_iniziale"] + voci["saldi_iniziali"]
+    return {
+        "magazzino": tondo(magazzino), "articoli": [x for x in mag.values() if x["noto"] and
+                                                    (x["giacenza"] or x["pezzi_iniziali"] or x["caricato"])],
+        "senza_costo": senza_costo,
+        "crediti": sum(r["saldo"] for r in saldi if not r["speciale"] and r["saldo"] > 0),
+        "debiti": sum(r["saldo"] for r in saldi if not r["speciale"] and r["saldo"] < 0),
+        "comuni": sum(r["saldo"] for r in saldi if r["speciale"]),
+        "totale_saldi": totale_saldi, "patrimonio": tondo(patrimonio),
+        "voci": {k: tondo(v) for k, v in voci.items()},
+        # la variazione è la differenza dei valori arrotondati, così sulla pagina la somma torna sempre
+        "partenza": tondo(partenza), "variazione": tondo(patrimonio) - tondo(partenza),
+        "scarto": tondo(patrimonio - sum(voci.values())),
+        "pezzi_differenze": sum(x["pezzi_differenze"] for x in noti),
+        "dal": con.execute("SELECT MIN(ts) FROM magazzino").fetchone()[0],
+    }
+
+
+def ultimo_controllo_conti(con=None):
+    r = (con or db()).execute("SELECT valore FROM impostazioni WHERE chiave='controllo_conti'").fetchone()
+    return json.loads(r["valore"]) if r and r["valore"] else None
+
+
+def controllo_conti_da_fare():
+    """Giorni dall'ultimo controllo dei conti se sono più di GIORNI_CONTROLLO_CONTI (0 = mai fatto),
+    altrimenti None."""
+    ultimo = ultimo_controllo_conti()
+    if not ultimo:
+        return 0
+    giorni = (datetime.now(timezone.utc) - da_iso(ultimo["ts"])).days
+    return giorni if giorni >= GIORNI_CONTROLLO_CONTI else None
+
+
+def dati_controllo_conti():
+    """Il controllo di adesso, l'ultimo controllo fatto, la variazione di ogni voce da allora
+    e le rettifiche registrate dopo."""
+    conti = controllo_conti()
+    ultimo = ultimo_controllo_conti()
+    dal = ultimo["ts"] if ultimo else ""
+    rettifiche = db().execute("""SELECT m.*, p.nome, p.cognome FROM movimenti m JOIN persone p ON p.id = m.persona_id
+                                 WHERE m.tipo='rettifica' AND m.annullato=0 AND m.ts >= ?
+                                 ORDER BY m.id DESC LIMIT 30""", (dal,)).fetchall()
+    da_allora = None
+    if ultimo:
+        da_allora = {k: conti["voci"][k] - ultimo["voci"].get(k, 0) for k in VOCI_CONTI}
+        da_allora["patrimonio"] = conti["patrimonio"] - ultimo["patrimonio"]
+    return {"controllo": conti, "ultimo": ultimo, "da_allora": da_allora, "rettifiche_recenti": rettifiche,
+            "giorni_controllo": GIORNI_CONTROLLO_CONTI, "controllo_scaduto": controllo_conti_da_fare() is not None}
+
+
+@app.post("/admin/conti/controllato")
+@admin_richiesto
+def admin_conti_controllato():
+    """Segna il controllo come fatto: la prossima volta si vede solo cos'è cambiato da adesso."""
+    conti = controllo_conti()
+    with db():
+        db().execute("INSERT OR REPLACE INTO impostazioni VALUES ('controllo_conti', ?)",
+                     (json.dumps({"ts": adesso(), "da": g.utente["id"], "patrimonio": conti["patrimonio"],
+                                  "voci": conti["voci"]}),))
+    flash(_("Controllo dei conti segnato come fatto: la prossima volta vedrai cos'è cambiato da oggi."), "ok")
+    return redirect(url_for("admin") + "#conti")
 
 
 @app.get("/admin/bilancio")

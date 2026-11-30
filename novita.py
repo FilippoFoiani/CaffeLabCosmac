@@ -9,6 +9,15 @@ Chi ha creato l'account dopo quella data non la vede (per lui non è una novità
 
 NOVITA = [
     {
+        "id": "2026-12-01",
+        "it": [
+            "⚖️ Per gli amministratori: in Amministrazione c'è il «Controllo dei conti», che spiega voce per voce quanto possiede il gruppo e cos'è cambiato dall'ultimo controllo.",
+        ],
+        "en": [
+            "⚖️ For administrators: Administration now has an “Accounts check” that explains item by item how much the group owns and what changed since the last check.",
+        ],
+    },
+    {
         "id": "2026-11-30",
         "it": [
             "🔄 Prezzo adattivo: caffè e acqua costano quanto la merce che consumano, al costo medio di quella in magazzino. Quando arriva una spesa nuova il prezzo si aggiorna da solo, così non servono più grossi conguagli.",

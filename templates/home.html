@@ -58,6 +58,9 @@
 </section>
 {% endif %}
 
+{% if controllo_conti is not none %}
+<a class="avviso-richieste" href="{{ url_for('admin') }}#conti">⚖️ {{ _("Controllo dei conti: è passato più di un mese dall'ultimo") if controllo_conti else _('Controllo dei conti: non è ancora stato fatto') }} →</a>
+{% endif %}
 {% if acqua %}
 <a class="avviso-richieste" href="{{ url_for('admin') }}#acqua">🫗 {{ _("Il conto «{conto}» è a {saldo}: dividi il debito dell'acqua tra chi prende caffè", conto=acqua.conto|nome, saldo=(-acqua.debito)|euro) }} →</a>
 {% endif %}

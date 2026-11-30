@@ -18,6 +18,92 @@
 <p class="riga-campi tra"><span class="piccolo">{{ _('Tocca una voce per aprirla.') }}</span>
   <button type="button" class="link-btn" id="apri-tutte" data-apri="{{ _('Apri tutte') }}" data-chiudi="{{ _('Chiudi tutte') }}">{{ _('Apri tutte') }}</button></p>
 
+{% set nomi_voci = {
+  'merce_iniziale': (_('Merce trovata alla prima conta'), _("cialde, bottiglie e bicchierini che c'erano già quando è partito il magazzino: nessuno li ha in credito nell'app")),
+  'saldi_iniziali': (_('Saldi iniziali dal foglio'), _('crediti e debiti di partenza: un credito iniziale è un debito del gruppo')),
+  'margine': (_('Margine sui prezzi'), _('quanto è stato incassato in più del costo della merce consumata; con il prezzo adattivo resta quasi fermo')),
+  'senza_merce': (_('Acquisti che non consumano merce'), _('prodotti senza ricetta, e quelli segnati prima che ci fosse il magazzino')),
+  'rettifiche': (_('Rettifiche'), _('soldi accreditati (−) o addebitati (+) da un amministratore, conguagli compresi')),
+  'spese_altro': (_('Spese «altro»'), _('credito dato per cose che non entrano in magazzino (zucchero, decalcificante…)')),
+  'differenze': (_('Pezzi spariti o trovati alle conte'), _('di solito caffè non segnati: si vedono solo dopo una conta in Magazzino')),
+} %}
+<details class="scheda sezione-admin" id="conti" {% if controllo_scaduto %}open{% endif %}>
+  <summary><h2>⚖️ {{ _('Controllo dei conti') }}</h2></summary>
+  <p class="aiuto">{{ _("Ogni saldo è un conto tra una persona e il gruppo: chi è in credito ha anticipato soldi e il gruppo glieli deve, chi è in debito li deve al gruppo. Il gruppo possiede la merce in magazzino. Quindi il patrimonio del gruppo è il valore della merce meno la somma di tutti i saldi.") }}</p>
+  <p class="aiuto">{{ _("Con il prezzo adattivo caffè e acqua costano quanto la merce, quindi il patrimonio dovrebbe restare fermo. Si muove solo per i motivi elencati qui sotto: ognuno ha una spiegazione.") }}</p>
+
+  <h3>{{ _('Adesso') }}</h3>
+  <table class="tabella-bilancio">
+    <tbody>
+      <tr><th scope="row">{{ _('Merce in magazzino (al costo medio)') }}</th><td>{{ controllo.magazzino|euro }}</td></tr>
+      <tr><th scope="row">− {{ _('Crediti delle persone (il gruppo li deve)') }}</th><td>{{ (-controllo.crediti)|euro }}</td></tr>
+      <tr><th scope="row">+ {{ _('Debiti delle persone (li devono al gruppo)') }}</th><td>{{ (-controllo.debiti)|euro }}</td></tr>
+      {% if controllo.comuni %}<tr><th scope="row">± {{ _('Conti comuni') }}</th><td>{{ (-controllo.comuni)|euro }}</td></tr>{% endif %}
+      <tr class="totale"><th scope="row">= {{ _('Patrimonio del gruppo') }}</th><td>{{ controllo.patrimonio|euro }}</td></tr>
+    </tbody>
+  </table>
+  <p class="piccolo">{% for x in controllo.articoli %}{{ x.articolo.emoji }} {{ _(x.articolo.nome) }}: {{ x.giacenza }} × {{ x.costo|costo_pezzo }}{% if not loop.last %} · {% endif %}{% endfor %}</p>
+  {% if controllo.senza_costo %}<p class="piccolo neg">⚠️ {{ _('Senza costo, quindi non contati: {articoli}. Metti un costo di riferimento in Magazzino.', articoli=controllo.senza_costo|map(attribute='articolo')|map(attribute='nome')|join(', ')) }}</p>{% endif %}
+
+  <h3>{{ _('Da dove viene') }}{% if controllo.dal %} <span class="piccolo">({{ _('dal {data}', data=controllo.dal|ora) }})</span>{% endif %}</h3>
+  <table class="tabella-bilancio">
+    <tbody>
+      {% for k in ['merce_iniziale', 'saldi_iniziali'] %}
+      <tr><th scope="row">{{ nomi_voci[k][0] }}<div class="piccolo">{{ nomi_voci[k][1] }}</div></th><td>{{ controllo.voci[k]|euro }}</td></tr>
+      {% endfor %}
+      <tr class="totale"><th scope="row">= {{ _('Patrimonio di partenza') }}</th><td>{{ controllo.partenza|euro }}</td></tr>
+      {% for k in ['margine', 'senza_merce', 'rettifiche', 'spese_altro', 'differenze'] %}
+      <tr{% if not controllo.voci[k] %} class="spento"{% endif %}><th scope="row">{{ nomi_voci[k][0] }}<div class="piccolo">{{ nomi_voci[k][1] }}</div></th><td>{{ controllo.voci[k]|euro }}</td></tr>
+      {% endfor %}
+      <tr class="totale"><th scope="row">= {{ _('Variazione') }}</th><td>{{ controllo.variazione|euro }}</td></tr>
+      <tr class="totale"><th scope="row">{{ _('Patrimonio adesso') }}</th><td>{{ controllo.patrimonio|euro }}</td></tr>
+    </tbody>
+  </table>
+  {% if controllo.scarto %}
+  <p class="avviso errore">⚠️ {{ _("Restano {scarto} che queste voci non spiegano: succede con una giacenza negativa o una spesa annullata dopo l'approvazione. Conta i pezzi in Magazzino e ricontrolla.", scarto=controllo.scarto|euro) }}</p>
+  {% else %}
+  <p class="piccolo pos">✓ {{ _('Le voci spiegano tutto il patrimonio, al centesimo.') }}</p>
+  {% endif %}
+
+  <h3>{{ _('Controllo periodico') }}</h3>
+  <ol class="aiuto">
+    <li>{{ _('Conta i pezzi veri in Magazzino («Pezzi contati»): solo così si vedono i caffè non segnati.') }}</li>
+    <li>{{ _("Guarda qui sotto cos'è cambiato dall'ultimo controllo: ogni voce deve avere una spiegazione.") }}</li>
+    <li>{{ _('Se torna tutto, premi «Controllo fatto». Il prossimo controllo partirà da qui.') }}</li>
+  </ol>
+  {% if ultimo %}
+  <p>{{ _('Ultimo controllo: {data}.', data=ultimo.ts|ora) }}</p>
+  <table class="tabella-bilancio">
+    <thead><tr><th></th><th scope="col">{{ _('da allora') }}</th></tr></thead>
+    <tbody>
+      {% for k in ['margine', 'senza_merce', 'rettifiche', 'spese_altro', 'differenze', 'merce_iniziale', 'saldi_iniziali'] if da_allora[k] %}
+      <tr><th scope="row">{{ nomi_voci[k][0] }}</th><td>{{ da_allora[k]|euro }}</td></tr>
+      {% else %}
+      <tr><th scope="row">{{ _('Nessun cambiamento da spiegare.') }}</th><td></td></tr>
+      {% endfor %}
+      <tr class="totale"><th scope="row">{{ _('Patrimonio') }}: {{ ultimo.patrimonio|euro }} → {{ controllo.patrimonio|euro }}</th><td>{{ da_allora.patrimonio|euro }}</td></tr>
+    </tbody>
+  </table>
+  {% else %}
+  <p>{{ _('Nessun controllo fatto finora.') }}</p>
+  {% endif %}
+  {% if rettifiche_recenti %}
+  <details>
+    <summary>{{ _("Rettifiche dall'ultimo controllo: {n}", n=rettifiche_recenti|length) if ultimo else _('Ultime rettifiche: {n}', n=rettifiche_recenti|length) }}</summary>
+    <ul class="lista">
+      {% for m in rettifiche_recenti %}
+      <li><div>{{ m|nome }}<div class="piccolo">{{ m.ts|ora }} · {{ m|descrizione }}</div></div><div class="importo {% if m.importo_cent < 0 %}neg{% else %}pos{% endif %}">{{ m.importo_cent|euro }}</div></li>
+      {% endfor %}
+    </ul>
+  </details>
+  {% endif %}
+  <form method="post" action="{{ url_for('admin_conti_controllato') }}">
+    <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+    <button type="submit" class="btn" data-conferma="{{ _('Hai contato i pezzi in Magazzino e ogni voce ha una spiegazione?') }}">✔ {{ _('Controllo fatto') }}</button>
+  </form>
+  <p class="piccolo">{{ _("Dopo {n} giorni dall'ultimo controllo gli amministratori vedono un promemoria in home.", n=giorni_controllo) }}</p>
+</details>
+
 <details class="scheda sezione-admin" id="comunicazioni" {% if scelto %}open{% endif %}>
   <summary><h2>📣 {{ _('Comunicazioni e messaggi') }}</h2></summary>
   <p class="aiuto">{{ _("Compare in home come notifica, finché ognuno non spunta «Ho letto». Puoi mandarla a tutti o solo ad alcune persone, e ritirarla quando non serve più.") }}</p>
