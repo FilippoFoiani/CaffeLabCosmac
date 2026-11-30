@@ -1,5 +1,6 @@
 """Test automatici: python3 -m pytest -q   (oppure: python3 test_app.py)"""
 import io
+import json
 import os
 import re
 import shutil
@@ -1564,3 +1565,99 @@ def test_salda_debito_elenco_creditori():
     c2 = app.test_client()
     entra(c2, creditore["nome"])
     assert 'id="creditori"' not in c2.get("/paga").get_data(as_text=True)
+
+
+def test_prezzo_adattivo():
+    """Issue #21: il prezzo segue il costo medio ponderato della merce in magazzino (margine 0),
+    si aggiorna subito quando si approva una spesa, e chi lo vuole fisso toglie la spunta."""
+    admin = entra_come_admin()
+    toka, _html = csrf(admin, "/admin/magazzino")
+
+    def prezzo(pid):
+        with app.app_context():
+            return modulo.prodotto(pid)["prezzo_cent"]
+
+    def costo(aid):
+        with app.app_context():
+            return modulo.costi_medi()[aid]
+
+    assert modulo.leggi_costo_pezzo("0,02") == 2 and modulo.leggi_costo_pezzo("0,015") == 1.5
+    assert modulo.leggi_costo_pezzo("") is None and modulo.leggi_costo_pezzo("abc") is None
+    assert modulo.leggi_costo_pezzo("0") is None
+    # su un database nuovo: caffè e acqua hanno il prezzo adattivo, il bicchierino vuoto resta gratis
+    # e a mano, i bicchierini partono con 2 centesimi di costo di riferimento
+    nuovo = tempfile.mkdtemp(prefix="caffe_test_adattivo_")
+    uscita = subprocess.run(
+        [sys.executable, "-c", "import app, json; c = app.connetti(); print(json.dumps(["
+         "{r[0]: r[1] for r in c.execute('SELECT codice, prezzo_adattivo FROM prodotti')},"
+         "c.execute(\"SELECT costo_rif_cent FROM articoli WHERE codice='bicchierini'\").fetchone()[0]]))"],
+        env={**os.environ, "CAFFE_DATA_DIR": nuovo}, cwd=QUI, capture_output=True, text=True, check=True).stdout
+    shutil.rmtree(nuovo, ignore_errors=True)
+    assert json.loads(uscita) == [{"caffe": 1, "acqua": 1, "acqua_macchinetta": 1, "bicchierino": 0}, 2]
+
+    # articolo nuovo, contato 10 pezzi, costo di riferimento 0,10 € (nessuna spesa ancora)
+    admin.post("/admin/articolo/nuovo", data={"_csrf": toka, "nome": "Zucchero di canna", "emoji": "🧂", "soglia": "0"})
+    with app.app_context():
+        zuc = modulo.db().execute("SELECT id FROM articoli WHERE nome='Zucchero di canna'").fetchone()[0]
+    admin.post(f"/admin/articolo/{zuc}", data={"_csrf": toka, "nome": "Zucchero di canna", "emoji": "🧂", "soglia": "0",
+                                              "contati": "10", "attivo": "1", "costo_rif": "0,10"})
+    assert costo(zuc) == 10
+
+    # prodotto nuovo con il prezzo adattivo: finché non consuma merce resta quello scritto
+    admin.post("/admin/prodotto/nuovo", data={"_csrf": toka, "nome": "Tisana allo zenzero", "emoji": "🍵", "prezzo": "0,50",
+                                             "adattivo": "1"})
+    with app.app_context():
+        tis = modulo.db().execute("SELECT id FROM prodotti WHERE nome='Tisana allo zenzero'").fetchone()[0]
+    assert prezzo(tis) == 50
+
+    # ricetta: 2 zucchero per tisana (le altre ricette restano come sono) → 2 × 0,10 = 0,20 €
+    html = admin.get("/admin/magazzino").get_data(as_text=True)
+    ricette = dict(re.findall(r'name="(r_\d+_\d+)"[^>]*value="(\d*)"', html))
+    ricette[f"r_{tis}_{zuc}"] = "2"
+    r = admin.post("/admin/ricette", data={"_csrf": toka, **ricette}, follow_redirects=True)
+    assert prezzo(tis) == 20
+    assert "Prezzi aggiornati dal costo della merce" in r.get_data(as_text=True)
+
+    # spesa di 30 pezzi a 6,00 € (0,20 l'uno): media ponderata (10 × 0,10 + 6,00) / 40 = 0,175
+    c = app.test_client()
+    entra(c, "Agnese")
+    tok, html = csrf(c, "/spesa")
+    c.post("/spesa", data={"_csrf": tok, "nonce": nonce(html), f"qta_{zuc}": "30", f"costo_{zuc}": "6,00"})
+    rid = richiesta_in_attesa("spesa")
+    assert prezzo(tis) == 20                                  # in attesa: il prezzo non cambia ancora
+    r = admin.post(f"/richieste/{rid}/approva", data={"_csrf": toka}, follow_redirects=True)
+    assert costo(zuc) == 17.5
+    assert prezzo(tis) == 35                                  # 2 × 0,175 = 0,35, subito
+    assert "Tisana allo zenzero 0,20 € → 0,35 €" in r.get_data(as_text=True)
+
+    # chi la prende paga il prezzo nuovo; i consumi e le conte non cambiano il costo di un pezzo
+    prima = saldo_di("Agnese")
+    tok, html = csrf(c, "/")
+    c.post("/acquista", data={"_csrf": tok, "nonce": nonce(html), f"q{tis}": "1"})
+    assert saldo_di("Agnese") == prima - 35
+    admin.post(f"/admin/articolo/{zuc}", data={"_csrf": toka, "nome": "Zucchero di canna", "emoji": "🧂", "soglia": "0",
+                                              "contati": "5", "attivo": "1", "costo_rif": "0,10"})
+    assert costo(zuc) == 17.5 and prezzo(tis) == 35
+
+    # la pagina admin mostra il calcolo e l'ultimo cambio
+    pagina = admin.get("/admin").get_data(as_text=True)
+    assert "0,1750 €" in pagina and "Ultimo cambio di prezzo" in pagina
+    with app.app_context():
+        motivi = [r["motivo"] for r in modulo.db().execute(
+            "SELECT motivo FROM prezzi_storico WHERE prodotto_id=? ORDER BY id", (tis,))]
+    assert motivi == ["ricette", "spesa"]
+
+    # senza la spunta il prezzo è a mano e non si muove più con le spese
+    admin.post(f"/admin/prodotto/{tis}", data={"_csrf": toka, "nome": "Tisana allo zenzero", "emoji": "🍵", "prezzo": "0,40",
+                                              "attivo": "1"})
+    assert prezzo(tis) == 40
+    tok, html = csrf(c, "/spesa")
+    c.post("/spesa", data={"_csrf": tok, "nonce": nonce(html), f"qta_{zuc}": "10", f"costo_{zuc}": "5,00"})
+    admin.post(f"/richieste/{richiesta_in_attesa('spesa')}/approva", data={"_csrf": toka})
+    assert prezzo(tis) == 40
+    # rimessa la spunta, il prezzo scritto nel modulo non conta: torna al costo
+    admin.post(f"/admin/prodotto/{tis}", data={"_csrf": toka, "nome": "Tisana allo zenzero", "emoji": "🍵", "prezzo": "9",
+                                              "attivo": "1", "adattivo": "1"})
+    assert round(costo(zuc), 4) == 39.1667 and prezzo(tis) == 79     # (5 × 0,175 + 5,00) / 15 = 0,3917 → 2 × = 0,79
+    # tolto dalla home, per non disturbare gli altri test
+    admin.post(f"/admin/prodotto/{tis}", data={"_csrf": toka, "nome": "Tisana allo zenzero", "emoji": "🍵", "prezzo": "0,40"})

@@ -5,6 +5,7 @@
 <h1>📦 {{ _('Magazzino') }}</h1>
 <p class="aiuto">{{ _("La quantità scende da sola a ogni acquisto (secondo le ricette qui sotto) e sale quando approvi una spesa con la merce. Quando conti i pezzi veri, scrivili in «Pezzi contati»: la differenza resta nel registro.") }}</p>
 <p class="aiuto">{{ _("Quando un articolo arriva alla soglia, compare l'avviso di comprarlo agli amministratori e a chi è in debito.") }}</p>
+<p class="aiuto">🔄 {{ _("Il costo medio di un pezzo è la media ponderata della merce in magazzino: ogni spesa approvata lo sposta in proporzione ai pezzi comprati. Da qui viene il prezzo adattivo dei prodotti. Il costo di riferimento serve per un articolo che non è mai stato comprato con una spesa, e per valutare la merce che c'era prima della prima spesa.") }}</p>
 <a class="avviso-richieste vuoto" href="{{ url_for('admin_bilancio') }}">⚖️ {{ _('Bilancio: merce comprata, consumata e mancante, in euro') }} →</a>
 
 <section class="scheda">
@@ -30,6 +31,12 @@
       <label class="piccolo" for="contati-{{ a.id }}">{{ _('Pezzi contati') }}</label>
       <input id="contati-{{ a.id }}" name="contati" inputmode="numeric" placeholder="—">
     </div>
+    <div class="riga-campi">
+      <label class="piccolo" for="rif-{{ a.id }}">{{ _('Costo di riferimento (€ al pezzo)') }}</label>
+      <input id="rif-{{ a.id }}" name="costo_rif" inputmode="decimal" class="campo-prezzo" placeholder="—"
+             value="{{ (a.costo_rif_cent|costo_pezzo)[:-2] if a.costo_rif_cent is not none else '' }}">
+    </div>
+    <p class="piccolo">🔄 {{ _('Costo medio di un pezzo adesso: {costo}', costo=costi.get(a.id)|costo_pezzo) }}</p>
     <div class="riga-campi tra">
       <label class="spunta"><input type="checkbox" name="attivo" value="1" {% if a.attivo %}checked{% endif %}> {{ _('Attivo') }}</label>
       <button type="submit" class="btn">{{ _('Salva') }}</button>
