@@ -210,15 +210,28 @@
 <details class="scheda sezione-admin" id="prodotti">
   <summary><h2>🏷 {{ _('Prodotti e prezzi') }}</h2></summary>
   <p class="aiuto">{{ _("Un nuovo prezzo vale solo per gli acquisti da ora in poi. Si può scegliere se paga chi lo prende oppure un conto comune (es. l'acqua per la macchinetta la paga la Macchinetta del caffè).") }}</p>
+  <p class="aiuto">🔄 {{ _("Con il prezzo adattivo il prezzo è il costo della merce che il prodotto consuma (ricette in Magazzino), al costo medio della merce in magazzino, arrotondato per eccesso al centesimo. Si aggiorna da solo quando approvi una spesa con la merce.") }}</p>
   {% for pr in prodotti %}
+  {% set calc = calcoli[pr.id] %}
+  {% set adattivo = pr.prezzo_adattivo and calc.prezzo is not none %}
   <form method="post" action="{{ url_for('admin_prodotto', prid=pr.id) }}" class="modulo prodotto-admin{% if not pr.attivo %} spento{% endif %}">
     <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
     <div class="riga-campi">
       <input name="emoji" value="{{ pr.emoji }}" class="campo-emoji" aria-label="Emoji">
       <input name="nome" value="{{ pr.nome }}" required aria-label="{{ _('Nome prodotto') }}">
       <input name="prezzo" inputmode="decimal" class="campo-prezzo" aria-label="{{ _('Prezzo in euro') }}"
-             value="{{ '%.2f'|format(pr.prezzo_cent / 100)|replace('.', ',') }}">
+             value="{{ '%.2f'|format(pr.prezzo_cent / 100)|replace('.', ',') }}" {% if adattivo %}readonly{% endif %}>
     </div>
+    <label class="spunta"><input type="checkbox" name="adattivo" value="1" {% if pr.prezzo_adattivo %}checked{% endif %}> 🔄 {{ _('Prezzo adattivo (segue il costo della merce)') }}</label>
+    {% if pr.prezzo_adattivo %}
+    <p class="piccolo calcolo-prezzo">
+      {% if not calc.voci %}{{ _('Questo prodotto non consuma merce: il prezzo resta quello scritto.') }}
+      {% elif calc.mancano %}⚠️ {% set nomi %}{% for n in calc.mancano %}{{ _(n) }}{% if not loop.last %}, {% endif %}{% endfor %}{% endset %}{{ _("Manca il costo di: {articoli}. Finché non c'è una spesa o un costo di riferimento in Magazzino, il prezzo resta quello scritto.", articoli=nomi) }}
+      {% else %}{% for v in calc.voci %}{{ v.qta }} × {{ v.emoji }} {{ _(v.nome) }} {{ v.costo|costo_pezzo }}{% if not loop.last %} + {% endif %}{% endfor %} = {{ calc.costo|costo_pezzo }} → <strong>{{ calc.prezzo|euro(false) }}</strong>{% endif %}
+    </p>
+    {% endif %}
+    {% set ultimo = ultimi_prezzi.get(pr.id) %}
+    {% if ultimo %}<p class="piccolo">{{ _('Ultimo cambio di prezzo: {data}, da {da} a {a} ({motivo}).', data=ultimo.ts|ora, da=ultimo.da_cent|euro(false), a=ultimo.a_cent|euro(false), motivo=_(motivi_prezzo.get(ultimo.motivo, ultimo.motivo))) }}</p>{% endif %}
     <input name="descrizione" value="{{ pr.descrizione }}" maxlength="150" placeholder="{{ _('Spiegazione sotto il prodotto (facoltativa)') }}" aria-label="{{ _('Spiegazione sotto il prodotto (facoltativa)') }}">
     <select name="addebito_id" aria-label="{{ _('Chi paga') }}">
       <option value="">{{ _('Paga chi lo prende') }}</option>

@@ -7,6 +7,7 @@ movimenti non annullati. Saldo positivo = credito, negativo = debito.
 """
 import io
 import json
+import math
 import os
 import re
 import secrets
@@ -49,7 +50,7 @@ PRODOTTI_DEFAULT = [
 ARTICOLI_DEFAULT = [
     {"codice": "cialde", "nome": "Cialde", "emoji": "🟤", "soglia": 20},
     {"codice": "bottiglie", "nome": "Bottiglie", "emoji": "🍶", "soglia": 6},
-    {"codice": "bicchierini", "nome": "Bicchierini", "emoji": "🥛", "soglia": 20},
+    {"codice": "bicchierini", "nome": "Bicchierini", "emoji": "🥛", "soglia": 20, "costo_rif": 2},
 ]
 # Cosa scala dal magazzino ogni prodotto preso (prodotto -> {articolo: pezzi})
 RICETTE_DEFAULT = {
@@ -246,6 +247,16 @@ CREATE TABLE IF NOT EXISTS comunicazioni_lette (
     ts               TEXT    NOT NULL,
     PRIMARY KEY (comunicazione_id, persona_id)
 );
+-- issue #21: ogni cambio di prezzo di un prodotto (adattivo o a mano)
+CREATE TABLE IF NOT EXISTS prezzi_storico (
+    id          INTEGER PRIMARY KEY,
+    ts          TEXT    NOT NULL,
+    prodotto_id INTEGER NOT NULL REFERENCES prodotti(id),
+    da_cent     INTEGER NOT NULL,
+    a_cent      INTEGER NOT NULL,
+    motivo      TEXT    NOT NULL DEFAULT '',        -- spesa | magazzino | ricette | prodotto | avvio | manuale
+    persona_id  INTEGER REFERENCES persone(id)
+);
 CREATE TABLE IF NOT EXISTS manutenzioni_fatte (
     id              INTEGER PRIMARY KEY,
     manutenzione_id INTEGER NOT NULL REFERENCES manutenzioni(id),
@@ -287,6 +298,11 @@ def inizializza_db():
         colonne_pr = {r["name"] for r in con.execute("PRAGMA table_info(prodotti)")}
         if "descrizione" not in colonne_pr:      # spiegazione sotto il prodotto, in home
             con.execute("ALTER TABLE prodotti ADD COLUMN descrizione TEXT NOT NULL DEFAULT ''")
+        if "prezzo_adattivo" not in colonne_pr:  # issue #21: il prezzo segue il costo della merce
+            con.execute("ALTER TABLE prodotti ADD COLUMN prezzo_adattivo INTEGER NOT NULL DEFAULT 0")
+        if "costo_rif_cent" not in {r["name"] for r in con.execute("PRAGMA table_info(articoli)")}:
+            # costo di un pezzo finché non c'è una spesa (centesimi, anche con decimali: 1,5)
+            con.execute("ALTER TABLE articoli ADD COLUMN costo_rif_cent REAL")
         colonne_p = {r["name"] for r in con.execute("PRAGMA table_info(persone)")}
         for col, tipo in (("email", "TEXT NOT NULL DEFAULT ''"),
                           ("avvisi_email", "INTEGER NOT NULL DEFAULT 1"),
@@ -361,6 +377,16 @@ def inizializza_db():
                                 "WHERE p.codice=? AND a.codice=?", (qta, codice_pr, codice_ar))
         caffe = con.execute("SELECT id FROM prodotti WHERE codice='caffe'").fetchone()["id"]
         con.execute("UPDATE movimenti SET tipo='acquisto', prodotto_id=? WHERE tipo='caffe'", (caffe,))
+        # issue #21 (una volta sola): prezzo adattivo per i prodotti che consumano merce e non sono
+        # gratis (il bicchierino vuoto resta a 0), e il costo di riferimento degli articoli di partenza
+        if con.execute("INSERT OR IGNORE INTO impostazioni VALUES ('prezzo_adattivo_iniziale', '1')").rowcount:
+            con.execute("UPDATE prodotti SET prezzo_adattivo=1 WHERE prezzo_cent > 0 "
+                        "AND EXISTS (SELECT 1 FROM ricette r WHERE r.prodotto_id = prodotti.id)")
+            for ar in ARTICOLI_DEFAULT:
+                if ar.get("costo_rif"):
+                    con.execute("UPDATE articoli SET costo_rif_cent=? WHERE codice=? AND costo_rif_cent IS NULL",
+                                (ar["costo_rif"], ar["codice"]))
+        aggiorna_prezzi_adattivi("avvio", con=con)
     con.close()
 
 
@@ -400,6 +426,16 @@ def leggi_euro(testo, consenti_negativo=False, consenti_zero=False):
     if valore < 0 and not consenti_negativo:
         return None
     return valore
+
+
+def leggi_costo_pezzo(testo):
+    """Costo di un pezzo in euro, fino a 4 decimali: '0,02' / '0,015' -> centesimi (2.0 / 1.5).
+    None se vuoto o non valido."""
+    t = (testo or "").strip().replace("€", "").replace(" ", "").replace(",", ".")
+    if not re.fullmatch(r"\d{1,3}(\.\d{1,4})?", t):
+        return None
+    cent = round(float(t) * 100, 2)
+    return cent if 0 < cent <= 10000 else None
 
 
 def ora_locale(iso):
@@ -550,6 +586,101 @@ def carica_magazzino(richiesta_id, chi, con=None):
         con.execute("INSERT INTO magazzino (ts, articolo_id, qta, tipo, costo_cent, richiesta_id, persona_id) "
                     "VALUES (?,?,?, 'carico', ?, ?, ?)", (adesso(), r["articolo_id"], r["qta"],
                                                           r["costo_cent"], richiesta_id, chi))
+
+
+# --------------------------------------------------------------------------
+# Prezzo adattivo (issue #21): il prezzo segue il costo medio della merce in magazzino
+# --------------------------------------------------------------------------
+def costi_medi(con=None):
+    """Costo di un pezzo di ogni articolo, in centesimi con i decimali (None = sconosciuto).
+
+    È la media ponderata sulla giacenza: a ogni spesa approvata
+        nuovo costo = (giacenza × costo attuale + costo della spesa) / (giacenza + pezzi comprati).
+    Consumi e conte cambiano la giacenza ma non il costo di un pezzo: i pezzi spariti alle conte
+    non entrano nel prezzo (si vedono nel Bilancio). La merce che c'era prima della prima spesa
+    vale il costo di riferimento dell'articolo, o se manca il costo medio di tutte le sue spese,
+    come nel Bilancio. Senza spese vale il costo di riferimento."""
+    con = con or db()
+    stato = {a["id"]: {"q": 0, "medio": None, "rif": a["costo_rif_cent"]}
+             for a in con.execute("SELECT id, costo_rif_cent FROM articoli")}
+    totali = {r["articolo_id"]: r["spesa"] / r["pezzi"] for r in con.execute(
+        "SELECT articolo_id, SUM(costo_cent) AS spesa, SUM(qta) AS pezzi FROM magazzino "
+        "WHERE tipo='carico' GROUP BY articolo_id HAVING SUM(qta) > 0")}
+    for r in con.execute("""SELECT g.articolo_id, g.tipo, g.qta, g.costo_cent FROM magazzino g
+                            LEFT JOIN movimenti m ON m.id = g.movimento_id
+                            WHERE COALESCE(m.annullato, 0) = 0 ORDER BY g.id"""):
+        s = stato.get(r["articolo_id"])
+        if s is None:
+            continue
+        if r["tipo"] == "carico" and r["qta"] > 0:
+            prima = max(s["q"], 0)
+            medio = s["medio"]
+            if medio is None:
+                medio = s["rif"] if s["rif"] is not None else totali[r["articolo_id"]]
+            s["medio"] = (prima * medio + r["costo_cent"]) / (prima + r["qta"])
+        s["q"] += r["qta"]
+    return {aid: s["medio"] if s["medio"] is not None else s["rif"] for aid, s in stato.items()}
+
+
+def calcola_prezzo(prodotto_id, costi=None, con=None):
+    """Prezzo adattivo di un prodotto: il costo della sua ricetta, arrotondato per eccesso al centesimo
+    (margine 0). «prezzo» è None se il prodotto non consuma merce o se manca il costo di un articolo."""
+    con = con or db()
+    costi = costi_medi(con) if costi is None else costi
+    voci = [{"nome": r["nome"], "emoji": r["emoji"], "qta": r["qta"], "costo": costi.get(r["articolo_id"])}
+            for r in con.execute("""SELECT c.qta, c.articolo_id, a.nome, a.emoji FROM ricette c
+                                    JOIN articoli a ON a.id = c.articolo_id
+                                    WHERE c.prodotto_id = ? ORDER BY a.ordine, a.id""", (prodotto_id,))]
+    mancano = [v["nome"] for v in voci if v["costo"] is None]
+    costo = None if not voci or mancano else sum(v["qta"] * v["costo"] for v in voci)
+    # round(…, 6) toglie gli errori della virgola mobile (22,000000001 non deve diventare 23)
+    return {"voci": voci, "mancano": mancano, "costo": costo,
+            "prezzo": None if costo is None else math.ceil(round(costo, 6))}
+
+
+def registra_prezzo(prodotto_id, da_cent, a_cent, motivo, chi=None, con=None):
+    (con or db()).execute("INSERT INTO prezzi_storico (ts, prodotto_id, da_cent, a_cent, motivo, persona_id) "
+                          "VALUES (?,?,?,?,?,?)", (adesso(), prodotto_id, da_cent, a_cent, motivo, chi))
+
+
+def aggiorna_prezzi_adattivi(motivo, chi=None, con=None):
+    """Porta al costo della ricetta il prezzo dei prodotti con il prezzo adattivo, subito.
+    Ogni cambio va nello storico. Restituisce [(prodotto, vecchio prezzo, nuovo prezzo)]."""
+    con = con or db()
+    costi = costi_medi(con)
+    cambiati = []
+    for pr in con.execute("SELECT * FROM prodotti WHERE prezzo_adattivo=1 ORDER BY ordine, id").fetchall():
+        nuovo = calcola_prezzo(pr["id"], costi, con)["prezzo"]
+        if nuovo is not None and nuovo != pr["prezzo_cent"]:
+            con.execute("UPDATE prodotti SET prezzo_cent=? WHERE id=?", (nuovo, pr["id"]))
+            registra_prezzo(pr["id"], pr["prezzo_cent"], nuovo, motivo, chi, con)
+            cambiati.append((pr, pr["prezzo_cent"], nuovo))
+    return cambiati
+
+
+def flash_prezzi_cambiati(cambiati):
+    if cambiati:
+        flash("🔄 " + _("Prezzi aggiornati dal costo della merce: {elenco}.", elenco=", ".join(
+            f"{nome_prodotto(pr)} {euro(da, segno=False)} → {euro(a, segno=False)}" for pr, da, a in cambiati)), "ok")
+
+
+def ultimi_prezzi():
+    """Per ogni prodotto, l'ultimo cambio di prezzo registrato."""
+    return {r["prodotto_id"]: r for r in db().execute(
+        "SELECT * FROM prezzi_storico WHERE id IN (SELECT MAX(id) FROM prezzi_storico GROUP BY prodotto_id)")}
+
+
+MOTIVI_PREZZO = {"spesa": "spesa approvata", "magazzino": "conta o costo in Magazzino",
+                 "ricette": "ricette cambiate", "prodotto": "prezzo adattivo attivato",
+                 "avvio": "aggiornamento dell'app", "manuale": "cambiato a mano"}
+
+
+def costo_pezzo(c):
+    """Costo di un pezzo con 4 decimali di euro: 0,1591 €."""
+    return "—" if c is None else f"{c / 100:.4f}".replace(".", ",") + " €"
+
+
+app.jinja_env.filters["costo_pezzo"] = costo_pezzo
 
 
 def persona(pid):
@@ -1482,6 +1613,7 @@ def decidi_richiesta(rid, azione):
     with db():
         n = db().execute("UPDATE richieste SET stato=?, deciso_da=?, deciso_ts=? WHERE id=? AND stato='attesa'",
                          ("approvata" if azione == "approva" else "rifiutata", u["id"], adesso(), rid)).rowcount
+        prezzi_cambiati = []
         if not n:      # qualcun altro l'ha appena decisa (doppio tocco, due admin insieme): non rifare niente
             flash(_("Questa richiesta è già stata decisa."), "errore")
             return redirect(request.referrer or url_for("richieste"))
@@ -1490,6 +1622,7 @@ def decidi_richiesta(rid, azione):
                 registra(richiedente["id"], "spesa", r["importo_cent"],
                          nota=f"Spesa per il gruppo: {r['nota']}", creato_da=richiedente["id"])
                 carica_magazzino(rid, richiedente["id"])
+                prezzi_cambiati = aggiorna_prezzi_adattivi("spesa", u["id"])
             else:
                 registra_pagamento(richiedente, persona(r["controparte_id"]), r["importo_cent"], r["nota"])
         if richiedente["id"] != u["id"]:   # issue #1: chi ha fatto la richiesta sa com'è andata
@@ -1497,6 +1630,7 @@ def decidi_richiesta(rid, azione):
                             [richiedente["id"]], autore_id=u["id"])
     flash(_("Approvata: {cosa}", cosa=descrivi_richiesta(r)) if azione == "approva"
           else _("Rifiutata: {cosa}", cosa=descrivi_richiesta(r)), "ok")
+    flash_prezzi_cambiati(prezzi_cambiati)
     return redirect(request.referrer or url_for("richieste"))
 
 
@@ -2070,7 +2204,10 @@ def admin():
     esito_backup = json.loads(r["valore"]) if r and r["valore"] else None
     admin_attivi = [p for p in righe if p["admin"] and p["attivo"] and not p["speciale"]]
     cassa = next((p for p in righe if p["id"] == conto_cassa()), None)
+    costi = costi_medi()
     return render_template("admin.html", righe=righe, prodotti=prodotti(solo_attivi=False),
+                           calcoli={pr["id"]: calcola_prezzo(pr["id"], costi) for pr in prodotti(solo_attivi=False)},
+                           ultimi_prezzi=ultimi_prezzi(), motivi_prezzo=MOTIVI_PREZZO,
                            cassa_positiva=cassa if cassa and cassa["saldo"] > 0 else None,
                            esito_backup=esito_backup,
                            backup_a=[nome_completo(p) for p in admin_attivi if p["email"]],
@@ -2350,36 +2487,48 @@ def _leggi_prodotto_da_form():
         if not conto or not conto["speciale"]:
             addebito = None
     descrizione = " ".join(request.form.get("descrizione", "").split())[:150]
-    return nome, emoji, prezzo, addebito, descrizione
+    adattivo = 1 if request.form.get("adattivo") else 0
+    return nome, emoji, prezzo, addebito, descrizione, adattivo
 
 
 @app.post("/admin/prodotto/<int:prid>")
 @admin_richiesto
 def admin_prodotto(prid):
     pr = prodotto(prid) or abort(404)
-    nome, emoji, prezzo, addebito, descrizione = _leggi_prodotto_da_form()
+    nome, emoji, prezzo, addebito, descrizione, adattivo = _leggi_prodotto_da_form()
+    calcolato = calcola_prezzo(prid)["prezzo"] if adattivo else None
+    if calcolato is not None:          # adattivo: il prezzo scritto nel modulo non conta
+        prezzo = calcolato
     if not nome or prezzo is None:
         flash(_("Servono un nome e un prezzo valido."), "errore")
         return redirect(url_for("admin") + "#prodotti")
     attivo = 1 if request.form.get("attivo") else 0
     with db():
-        db().execute("UPDATE prodotti SET nome=?, emoji=?, prezzo_cent=?, addebito_id=?, attivo=?, descrizione=?"
-                     " WHERE id=?", (nome, emoji, prezzo, addebito, attivo, descrizione, prid))
+        db().execute("UPDATE prodotti SET nome=?, emoji=?, prezzo_cent=?, addebito_id=?, attivo=?, descrizione=?,"
+                     " prezzo_adattivo=? WHERE id=?",
+                     (nome, emoji, prezzo, addebito, attivo, descrizione, adattivo, prid))
+        if prezzo != pr["prezzo_cent"]:
+            registra_prezzo(prid, pr["prezzo_cent"], prezzo, "prodotto" if calcolato is not None else "manuale",
+                            g.utente["id"])
     flash(_("{nome} aggiornato. Il prezzo vale per gli acquisti da ora in poi.", nome=nome), "ok")
+    if adattivo and calcolato is None:
+        flash(_("{nome}: il prezzo adattivo partirà quando si conosce il costo di tutta la merce che consuma (una spesa approvata o un costo di riferimento in Magazzino).",
+                nome=nome), "errore")
     return redirect(url_for("admin") + "#prodotti")
 
 
 @app.post("/admin/prodotto/nuovo")
 @admin_richiesto
 def admin_prodotto_nuovo():
-    nome, emoji, prezzo, addebito, descrizione = _leggi_prodotto_da_form()
+    nome, emoji, prezzo, addebito, descrizione, adattivo = _leggi_prodotto_da_form()
     if not nome or prezzo is None:
         flash(_("Servono un nome e un prezzo valido."), "errore")
         return redirect(url_for("admin") + "#prodotti")
     ordine = (db().execute("SELECT MAX(ordine) AS m FROM prodotti").fetchone()["m"] or 0) + 1
     with db():
-        db().execute("INSERT INTO prodotti (nome, emoji, prezzo_cent, addebito_id, ordine, descrizione) "
-                     "VALUES (?,?,?,?,?,?)", (nome, emoji, prezzo, addebito, ordine, descrizione))
+        # un prodotto nuovo non consuma ancora merce: il prezzo adattivo parte quando ha una ricetta
+        db().execute("INSERT INTO prodotti (nome, emoji, prezzo_cent, addebito_id, ordine, descrizione, prezzo_adattivo) "
+                     "VALUES (?,?,?,?,?,?,?)", (nome, emoji, prezzo, addebito, ordine, descrizione, adattivo))
     flash(_("Prodotto aggiunto: {nome}.", nome=nome), "ok")
     return redirect(url_for("admin") + "#prodotti")
 
@@ -2553,6 +2702,7 @@ def admin_magazzino():
         LEFT JOIN movimenti m ON m.id = g.movimento_id
         ORDER BY g.id DESC LIMIT 60""").fetchall()
     return render_template("magazzino.html", articoli=elenco, prodotti=prodotti(solo_attivi=False),
+                           costi=costi_medi(),
                            ricette=ricette, registro=registro,
                            nomi={p["id"]: nome_completo(p) for p in elenco_saldi(includi_inattivi=True)})
 
@@ -2571,21 +2721,31 @@ def admin_articolo(aid):
     nome, emoji, soglia = _leggi_articolo_da_form()
     testo_contati = request.form.get("contati", "").strip()
     contati = int(testo_contati) if testo_contati.isdigit() else None
+    testo_rif = request.form.get("costo_rif")
+    # campo vuoto = nessun costo di riferimento; campo assente (vecchio modulo) = resta com'era
+    costo_rif = a["costo_rif_cent"] if testo_rif is None else leggi_costo_pezzo(testo_rif)
+    testo_rif = (testo_rif or "").strip()
     if not nome or soglia is None:
         flash(_("Servono un nome e una soglia (numero di pezzi, anche 0)."), "errore")
         return redirect(url_for("admin_magazzino"))
     if testo_contati and (contati is None or contati > MAX_PEZZI_SPESA):
         flash(_("Scrivi quanti pezzi hai contato (un numero intero, anche 0)."), "errore")
         return redirect(url_for("admin_magazzino"))
+    if testo_rif and costo_rif is None:
+        flash(_("Costo di riferimento non valido: il costo in euro di un pezzo, es. 0,02 (vuoto = nessuno)."),
+              "errore")
+        return redirect(url_for("admin_magazzino"))
     with db():
-        db().execute("UPDATE articoli SET nome=?, emoji=?, soglia=?, attivo=? WHERE id=?",
-                     (nome, emoji, soglia, 1 if request.form.get("attivo") else 0, aid))
+        db().execute("UPDATE articoli SET nome=?, emoji=?, soglia=?, attivo=?, costo_rif_cent=? WHERE id=?",
+                     (nome, emoji, soglia, 1 if request.form.get("attivo") else 0, costo_rif, aid))
         if contati is not None:
             # la conta vera sostituisce quella calcolata: la differenza resta nel registro
             db().execute("INSERT INTO magazzino (ts, articolo_id, qta, tipo, persona_id, nota) "
                          "VALUES (?,?,?, 'inventario', ?, ?)",
                          (adesso(), aid, contati - a["giacenza"], g.utente["id"],
                           f"contati {contati} (prima {a['giacenza']})"))
+        prezzi_cambiati = aggiorna_prezzi_adattivi("magazzino", g.utente["id"])
+    flash_prezzi_cambiati(prezzi_cambiati)
     if contati is not None:
         flash(_("{nome}: ora ne risultano {n}.", nome=nome, n=contati), "ok")
     else:
@@ -2624,7 +2784,9 @@ def admin_ricette():
     with db():
         db().execute("DELETE FROM ricette")
         db().executemany("INSERT INTO ricette (prodotto_id, articolo_id, qta) VALUES (?,?,?)", nuove)
+        prezzi_cambiati = aggiorna_prezzi_adattivi("ricette", g.utente["id"])
     flash(_("Ricette salvate: valgono per gli acquisti da ora in poi."), "ok")
+    flash_prezzi_cambiati(prezzi_cambiati)
     return redirect(url_for("admin_magazzino"))
 
 

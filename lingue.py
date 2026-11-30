@@ -948,6 +948,30 @@ EN = {
     "Il tuo saldo è {saldo}, ma adesso nessuno è in credito.": "Your balance is {saldo}, but nobody is in credit right now.",
     "In credito (dal più alto)": "In credit (highest first)",
     "Altri": "Others",
+    # --- issue #21: prezzo adattivo ---
+    "Con il prezzo adattivo il prezzo è il costo della merce che il prodotto consuma (ricette in Magazzino), al costo medio della merce in magazzino, arrotondato per eccesso al centesimo. Si aggiorna da solo quando approvi una spesa con la merce.":
+        "With adaptive pricing the price is the cost of the goods the product uses (recipes in Stock), at the average cost of the goods in stock, rounded up to the cent. It updates by itself when you approve a purchase with goods.",
+    "Prezzo adattivo (segue il costo della merce)": "Adaptive price (follows the cost of the goods)",
+    "Questo prodotto non consuma merce: il prezzo resta quello scritto.":
+        "This product uses no goods: the price stays as written.",
+    "Manca il costo di: {articoli}. Finché non c'è una spesa o un costo di riferimento in Magazzino, il prezzo resta quello scritto.":
+        "Missing cost for: {articoli}. Until there is a purchase or a reference cost in Stock, the price stays as written.",
+    "Ultimo cambio di prezzo: {data}, da {da} a {a} ({motivo}).": "Last price change: {data}, from {da} to {a} ({motivo}).",
+    "Il costo medio di un pezzo è la media ponderata della merce in magazzino: ogni spesa approvata lo sposta in proporzione ai pezzi comprati. Da qui viene il prezzo adattivo dei prodotti. Il costo di riferimento serve per un articolo che non è mai stato comprato con una spesa, e per valutare la merce che c'era prima della prima spesa.":
+        "The average cost of one piece is the weighted average of the goods in stock: each approved purchase moves it in proportion to the pieces bought. The adaptive price of the products comes from here. The reference cost is used for an item never bought with a purchase, and to value the goods that were there before the first purchase.",
+    "Costo di riferimento (€ al pezzo)": "Reference cost (€ per piece)",
+    "Costo medio di un pezzo adesso: {costo}": "Average cost of one piece now: {costo}",
+    "Prezzi aggiornati dal costo della merce: {elenco}.": "Prices updated from the cost of the goods: {elenco}.",
+    "{nome}: il prezzo adattivo partirà quando si conosce il costo di tutta la merce che consuma (una spesa approvata o un costo di riferimento in Magazzino).":
+        "{nome}: the adaptive price will start once the cost of all the goods it uses is known (an approved purchase or a reference cost in Stock).",
+    "Costo di riferimento non valido: il costo in euro di un pezzo, es. 0,02 (vuoto = nessuno).":
+        "Invalid reference cost: the cost in euros of one piece, e.g. 0.02 (empty = none).",
+    "spesa approvata": "approved purchase",
+    "conta o costo in Magazzino": "count or cost in Stock",
+    "ricette cambiate": "recipes changed",
+    "prezzo adattivo attivato": "adaptive price turned on",
+    "aggiornamento dell'app": "app update",
+    "cambiato a mano": "changed by hand",
 }
 
 

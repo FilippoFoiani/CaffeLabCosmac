@@ -9,6 +9,17 @@ Chi ha creato l'account dopo quella data non la vede (per lui non è una novità
 
 NOVITA = [
     {
+        "id": "2026-11-30",
+        "it": [
+            "🔄 Prezzo adattivo: caffè e acqua costano quanto la merce che consumano, al costo medio di quella in magazzino. Quando arriva una spesa nuova il prezzo si aggiorna da solo, così non servono più grossi conguagli.",
+            "💧 L'acqua scende a 0,22 €, il costo della bottiglia.",
+        ],
+        "en": [
+            "🔄 Adaptive price: coffee and water cost what the goods they use cost, at the average cost of those in stock. When a new purchase arrives the price updates by itself, so no more big settlements.",
+            "💧 Water goes down to €0.22, the cost of the bottle.",
+        ],
+    },
+    {
         "id": "2026-11-29",
         "it": [
             "💶 «Salda il debito» ora mostra chi è in credito, dal credito più alto: tocca «Paga» accanto a un nome e il modulo è già compilato.",
